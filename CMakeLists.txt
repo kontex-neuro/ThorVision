@@ -92,3 +92,12 @@ pkg_search_module(gstreamer-codecparsers REQUIRED IMPORTED_TARGET gstreamer-code
 add_subdirectory(thorvision)
 
 include(cmake/cpack_app.cmake)
+
+set(THORVISION_FRAMELAB_KIT "" CACHE PATH "Verified standalone FrameLab kit to include with a private installer")
+if(THORVISION_FRAMELAB_KIT)
+    if(NOT EXISTS "${THORVISION_FRAMELAB_KIT}/release-manifest.json" OR
+       NOT EXISTS "${THORVISION_FRAMELAB_KIT}/reproduce.mjs")
+        message(FATAL_ERROR "Build and verify the standalone FrameLab kit before packaging it")
+    endif()
+    install(DIRECTORY "${THORVISION_FRAMELAB_KIT}/" DESTINATION "framelab")
+endif()

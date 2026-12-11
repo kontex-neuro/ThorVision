@@ -182,6 +182,7 @@ jobs:
         uses: jurplel/install-qt-action@v4
         with:
           version: 6.9.*
+          modules: 'qtwebsockets'
           cache: true
           dir: ${{ github.workspace }}
 
@@ -518,6 +519,42 @@ jobs:
         with:
           name: ${{ matrix.platform }}
           path: ${{ steps.artifact.outputs.path }}
+
+  framelab-tests:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Resolve tag ref
+        id: tag_ref
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            TAG_REF="${{ github.event.inputs.tag }}"
+          else
+            TAG_REF="${GITHUB_REF#refs/tags/}"
+          fi
+          echo "tag=$TAG_REF" >> "$GITHUB_OUTPUT"
+          echo "TAG_REF=$TAG_REF" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ steps.tag_ref.outputs.tag }}
+          fetch-depth: 0
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install, build and test FrameLab agent bridge
+        working-directory: framelab/agent-bridge
+        shell: bash
+        run: |
+          npm ci
+          npm run build
+          npm test
 
   github-release:
     needs: build
