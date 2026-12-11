@@ -1,0 +1,62 @@
+{
+  "schema": "thorvision.public-dev-readback/1",
+  "source_commit": "6e2028029a384f9b7775b2aeb04563d4ff722838",
+  "control_commit": "7850b82e65bd08a2154632eb7fd3b7375c510822",
+  "catalog_url": "https://dl-thorvision-firmware.kontex.io/versions.json",
+  "catalog_sha256": "308b3afc06aeec75232960fc06d843506cb5291044831ae93bb68624dd21b35f",
+  "manifest_url": "https://dl-thorvision-firmware.kontex.io/dev/v0.1.11/aio/aio-jetson-orin-nx-l4t36.4.3-aarch64-cp310/linux-arm64/manifest.json",
+  "manifest_sha256": "e3ec4d98f11548530a88a2710957468e1af2ec2b389db1e56d7b3c7e06d04c1d",
+  "files": {
+    "application": {
+      "components": {
+        "framelab_runtime": "0.1.11",
+        "framelab_sdk": "0.1.0",
+        "videoserver": "0.1.11"
+      },
+      "minimum_updater": "1.2.1",
+      "name": "ThorVisionServer-0.1.11-aio-aio-jetson-orin-nx-l4t36.4.3-aarch64-cp310-linux-arm64.tar.xz",
+      "package_metadata_sha256": "d27cf7361699d2aa716427fcf4ff1541e6aa70201fdac7dda8bca3d600bcdafb",
+      "role": "application",
+      "sha256": "e95669601d37ef06e0b8c1e567673a974bf416246839ae728545278904c013ba",
+      "size": 12543836,
+      "target": {
+        "architecture": "aarch64",
+        "kernel": "5.15.148-tegra",
+        "l4t": "36.4.3",
+        "model_contains": "Jetson Orin NX",
+        "os_id": "ubuntu",
+        "os_version": "22.04",
+        "python_abi": "cp310"
+      }
+    },
+    "updater-migration": {
+      "components": {
+        "updater": "1.2.1"
+      },
+      "minimum_updater": "0.0.1",
+      "name": "updater-migration.tar.xz",
+      "package_metadata_sha256": "f004292c1e20496f79330104cab47bd942ee3d2a49e6418ba50ffb8266c01ea1",
+      "role": "updater-migration",
+      "sha256": "24b8c2d9b565a93f4ca3acdcbb7c3235662d6fb973624b7d75777bab11b39bfa",
+      "size": 12118320,
+      "target": {
+        "architecture": "aarch64",
+        "kernel": "5.15.148-tegra",
+        "l4t": "36.4.3",
+        "model_contains": "Jetson Orin NX",
+        "os_id": "ubuntu",
+        "os_version": "22.04",
+        "python_abi": "cp310"
+      }
+    }
+  },
+  "application_matches_local_qualified_build": true,
+  "migration_matches_local": true,
+  "two_container_verification_run": 45766767835,
+  "official_publication_run": 45767886146,
+  "updater_1_2_1_metadata_admission": "passed against exact qualified AIO contract; no device install",
+  "legacy_and_stable_catalog_fields_preserved": true,
+  "catalog_updated_at": "2026-11-26T06:31:27.453480Z",
+  "completion_record_url": "https://dl-thorvision-firmware.kontex.io/dev/v0.1.11/_publications/f4e7985a2e3b8ccaf359cfd809899b3f926c9ddf5a5da21b2e3dc5a154b80162.json",
+  "production_device_changed": false
+}

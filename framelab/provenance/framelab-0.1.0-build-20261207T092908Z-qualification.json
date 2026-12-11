@@ -1,0 +1,30 @@
+{
+  "schema": "thorvision.framelab-setup-qualification/1",
+  "date": "2026-12-07",
+  "setupArchive": "FrameLab-Agent-0.1.0-build-20261207T092908Z.zip",
+  "setupArchiveSha256": "0e3e36fcf1c0c273446e0a505ee5641258dbf381b1f759b88e4d96105a149a6d",
+  "runtimeArchiveSha256": "73b8fdf63d8de4e29c4fa737d9cbb602f60ea35c1c9910f8461c3c346f9723b3",
+  "previousSetupArchiveSha256": "2ff8c4ee96005ca6502675c71f667cb944482429812956391223dc9656666589",
+  "changesSincePrevious": "Setup and installer only (runtime archive unchanged from easy-setup-r2): Claude Code setup disables the retired native FrameLab plugin and removes the retired mod's /framelab, /close-framelab and project /start-framelab commands after approval in the setup window, with backups.",
+  "windowsX64": {
+    "source": "Disposable-profile runs on this archive by the build session, using the real claude CLI. Reported results; not repeated for this record.",
+    "fresh": "Codex user and project scopes passed. Claude Code project scope passed and removed the project's recorded /start-framelab.",
+    "upgrade": "Claude Code user scope: declining left settings and the old /framelab command untouched; approving disabled framelab@thorvision-framelab-2646740e6c36, removed /framelab with a backup, and a rerun changed nothing. With the plugin already disabled, only the /framelab removal was offered; an edited /close-framelab was kept and reported.",
+    "tests": "Installer 70/70 and setup window 4/4 passed when rerun independently for this record. Setup-kit Python 25 OK and bridge 243 passed with 1 POSIX-only skip (reported).",
+    "realProfile": "The PC's ~/.claude/settings.json and ~/.codex/config.toml hashes were unchanged across the runs (reported)."
+  },
+  "macosArm64": {
+    "host": "apple: macOS 26.4, Apple silicon, Node 22.22.2, Codex CLI 0.167.2, Claude Code 2.1.335 bundled with the Claude desktop app (no claude command on PATH).",
+    "method": "Archive copied over SSH (SHA-256 matched) and extracted with ditto. FrameLab Setup.command was started with FRAMELAB_SETUP_NO_OPEN=1 and driven through the setup window's local API (state, review, install, close). HOME, CLAUDE_CONFIG_DIR and CODEX_HOME pointed at disposable folders. Discovery was checked with each agent's own `mcp list`.",
+    "fresh": "Claude Code user scope: Connected. Claude Code project scope: pending first-open approval, as designed. Codex user and project scopes: enabled (project scope after trusting the folder). Each install took 1-2 s.",
+    "upgrade": "With the claude CLI available: declining failed without changes; approving disabled the old plugin through the CLI, backed up settings.json, kept unrelated settings, and removed /framelab with a backup; a rerun offered nothing and changed no settings, skills or install records (npm appended one line to setup's private cache index). Without the claude CLI (desktop app only): the same result through a direct settings edit. Plugin already disabled: only the /framelab removal was offered and completed; a rerun changed nothing. An edited /framelab was kept and reported. A Codex install beside the old Claude plugin and command left every Claude file unchanged.",
+    "permissions": "Installed files are not writable by other accounts. Files in the extracted package are 0666 before installation.",
+    "realProfile": "The Mac user's ~/.claude.json, ~/.claude/settings.json, ~/.codex/config.toml, Claude plugin records and skill folders were unchanged before and after. Test folders and processes were removed.",
+    "gatekeeper": "The launcher is not signed. With a downloaded (quarantine) mark, `spctl --assess --type open` rejects FrameLab Setup.command (no usable signature), so a browser-downloaded copy is expected to be blocked on double-click until allowed in System Settings > Privacy & Security, or run from Terminal. The setup docs do not mention this. Double-click was not exercised over SSH.",
+    "launcherPath": "Opened through a symlinked folder (/tmp links to /private/tmp), framelab-setup.mjs exits with status 0 without starting or printing anything: its main-module check compares process.argv[1] with the resolved module path. Extracting to an ordinary folder such as Downloads is unaffected.",
+    "setupWindow": "With only the Claude desktop app installed, Claude Code is not marked Detected and Codex is preselected. Choosing Claude Code still installs correctly.",
+    "notExercised": "Window rendering and clicks, the browser download and Gatekeeper prompt, and the device API."
+  },
+  "device": "Not contacted. The NVR on the Mac's Ethernet (192.168.177.100) did not answer ping, SSH or port 8000 during this run; the setup does not contact the device.",
+  "providerLogin": "Not exercised"
+}

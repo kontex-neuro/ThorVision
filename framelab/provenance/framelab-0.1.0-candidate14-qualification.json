@@ -1,0 +1,66 @@
+{
+  "candidate": 14,
+  "date": "2026-11-26",
+  "runtimeArchiveSha256": "f0e8e68ce4d73b8291e4c81cf6967b024329104de3776658af79ecbfa2a0417c",
+  "nativePluginFiles": {
+    "hooks/register.js": "fc1a22b60936f0e938f8165f914cb74cbd417c0a3217d7a3c57cf9622aec41c7",
+    "hooks/native-workspace.js": "a718379ea45f23ef2ff89243053e03b59f0e9293cff92eb1b608a0307945763e",
+    "hooks/camera-panel.js": "71897ba8ad03d26df627f3a72bca2b939ff9e975e3ea052c9657eb6496a6bce7",
+    "hooks/analysis-panel.js": "c73681caf59dc9b2880d9ce47f984681c2c4d1c52620ca1c37b6b96f06185dbb"
+  },
+  "windowsX64": {
+    "node": "24.19.0",
+    "npm": "11.17.0",
+    "installations": {
+      "clean-Claude": {
+        "host": "Claude",
+        "mode": "clean",
+        "scope": "user",
+        "deviceProbe": false,
+        "runtimeSha256": "f0e8e68ce4d73b8291e4c81cf6967b024329104de3776658af79ecbfa2a0417c",
+        "passes": 2,
+        "cachedPluginFiles": 18
+      },
+      "actual-Claude": {
+        "host": "Claude",
+        "mode": "actual",
+        "scope": "user",
+        "deviceProbe": false,
+        "runtimeSha256": "f0e8e68ce4d73b8291e4c81cf6967b024329104de3776658af79ecbfa2a0417c",
+        "passes": 1,
+        "cachedPluginFiles": 18
+      }
+    },
+    "desktopEngineDiscovery": {
+      "engine": "Desktop2.1.330",
+      "userPluginDiscovery": true,
+      "commands": [
+        "framelab"
+      ],
+      "framelabMcpConnected": true,
+      "modelCalls": 0
+    },
+    "nativeModTests": {
+      "passed": 61,
+      "failed": 0
+    },
+    "desktopThemes": {
+      "light": "Verified visually in the installed Claude Desktop pane",
+      "dark": "Verified visually after switching appearance with the pane open",
+      "originalAppearanceRestored": "Light",
+      "surfacesAndControls": [
+        "camera grid",
+        "camera and profile dropdowns",
+        "navigation",
+        "preview actions",
+        "analysis actions",
+        "analysis prompt disclosure"
+      ]
+    }
+  },
+  "device": "Observed two live camera previews and existing analysis overlays while switching themes.",
+  "macos": {
+    "arm64": "Pending native installation and sidebar check",
+    "x64": "Pending native installation and sidebar check"
+  }
+}

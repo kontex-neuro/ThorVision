@@ -1,0 +1,34 @@
+{
+  "schema": "thorvision.framelab-setup-qualification/1",
+  "date": "2026-12-07",
+  "setupArchive": "FrameLab-Agent-0.1.0-build-20261207T100256Z.zip",
+  "setupArchiveSha256": "d29eface3cca47fc2c7a6c137ae1f0f0e4dc71c1270e5ae610c473815f388d1d",
+  "runtimeArchiveSha256": "73b8fdf63d8de4e29c4fa737d9cbb602f60ea35c1c9910f8461c3c346f9723b3",
+  "previousSetupArchiveSha256": "0e3e36fcf1c0c273446e0a505ee5641258dbf381b1f759b88e4d96105a149a6d",
+  "changesSincePrevious": "Launcher and guides only; the installer and runtime archive are unchanged from build 20261207T092908Z. framelab-setup.mjs now compares real paths in its main-module check, so a package opened through a linked folder (macOS /tmp, a Windows junction or symlink) starts setup instead of exiting silently. The packaged README, START-HERE, AI-INSTALL and PLATFORMS guides (and the payload's START-HERE and AI-INSTALL) explain allowing the unsigned FrameLab Setup.command in System Settings > Privacy & Security > Open Anyway. Other differences are build names and manifests.",
+  "windowsX64": {
+    "host": "This PC: Windows 11 Pro 10.0.26100 x64, Node.js 24.19.0, Codex CLI 0.165.0 (npm), Claude Code 2.1.337 (claude command in ~/.local/bin), Git for Windows.",
+    "method": "Archive extracted with Expand-Archive into a new folder; the package's bundle check passed (621 files). FrameLab Setup.cmd was started with FRAMELAB_SETUP_NO_OPEN=1 and driven through the setup window's local API (state, review, install, close). USERPROFILE, HOME, APPDATA, LOCALAPPDATA, TEMP, CLAUDE_CONFIG_DIR and CODEX_HOME pointed at disposable folders. PATH held only the Windows system folders, Node.js, Git and the npm folder with codex; the claude command was added only for the cases that need it. Discovery was checked with each agent's own `mcp list`.",
+    "fresh": "Claude Code user scope: Connected. Claude Code project scope: pending first-open approval, as designed. Codex user and project scopes: enabled (project scope after trusting the folder). Each install took about 5 s.",
+    "upgrade": "With the claude command available: declining failed without changes; approving disabled the old plugin through the CLI, backed up settings.json, kept unrelated settings, and removed /framelab with a backup; a rerun offered nothing and changed no settings, skills or install records (npm appended one line to setup's private cache index). Without the claude command: the same result through a direct settings edit. Plugin already disabled: only the /framelab removal was offered and completed; a rerun changed nothing. An edited /framelab was kept and reported. A Codex install beside the old Claude plugin and command left every Claude file unchanged.",
+    "launcherPath": "Started through a junction to the extracted folder, the packaged FrameLab Setup.cmd served the setup page and closed cleanly, as it did from the folder itself.",
+    "setupWindow": "As on macOS, Claude Code is marked Detected only when the claude command is on PATH; without it Codex is preselected. Choosing Claude Code still installs correctly.",
+    "realProfile": "This PC's ~/.claude/settings.json, ~/.codex/config.toml, Claude plugin records, the MCP registrations in ~/.claude.json, and the ~/.claude/skills, ~/.agents/skills, ~/.codex/skills and ~/.thorvision folders were unchanged before and after. The rest of ~/.claude.json is rewritten by the running Claude Code session and was not compared. Test folders were removed and no test processes were left.",
+    "notExercised": "Double-clicking FrameLab Setup.cmd in Explorer from a browser-downloaded ZIP (Mark of the Web prompt), window rendering and clicks, file ACLs, and the device API."
+  },
+  "macosArm64": {
+    "host": "apple: macOS 26.4, Apple silicon, Node 22.22.2, Codex CLI 0.167.2, Claude Code 2.1.335 bundled with the Claude desktop app (no claude command on PATH).",
+    "method": "Archive copied over SSH (SHA-256 matched) and extracted with ditto under /tmp. Every launch went through the /tmp link, where build 20261207T092908Z's launcher exited silently; the disposable homes and projects used the real /private/tmp path. FrameLab Setup.command was started with FRAMELAB_SETUP_NO_OPEN=1 and driven through the setup window's local API (state, review, install, close). HOME, CLAUDE_CONFIG_DIR and CODEX_HOME pointed at disposable folders. Discovery was checked with each agent's own `mcp list`.",
+    "fresh": "Claude Code user scope: Connected. Claude Code project scope: pending first-open approval, as designed. Codex user and project scopes: enabled (project scope after trusting the folder). Each install took 1-2 s.",
+    "upgrade": "With the claude CLI available: declining failed without changes; approving disabled the old plugin through the CLI, backed up settings.json, kept unrelated settings, and removed /framelab with a backup; a rerun offered nothing and changed no settings, skills or install records (npm appended one line to setup's private cache index). Without the claude CLI (desktop app only): the same result through a direct settings edit. Plugin already disabled: only the /framelab removal was offered and completed; a rerun changed nothing. An edited /framelab was kept and reported. A Codex install beside the old Claude plugin and command left every Claude file unchanged.",
+    "launcherPath": "Fixed: all nine launches through the /tmp link started normally.",
+    "permissions": "Installed files are not writable by other accounts. Files in the extracted package are 0666 as stored in the ZIP (FrameLab Setup.command 0755).",
+    "realProfile": "The Mac user's ~/.claude.json, ~/.claude/settings.json, ~/.codex/config.toml, Claude plugin records, skill folders and ~/.thorvision were unchanged before and after. Test folders and processes were removed.",
+    "gatekeeper": "The launcher is still not signed. With a downloaded (quarantine) mark, `spctl --assess --type open` rejects FrameLab Setup.command (no usable signature). The setup guides now give the Privacy & Security > Open Anyway step. The prompt itself was not exercised over SSH.",
+    "setupWindow": "Unchanged: with only the Claude desktop app installed, Claude Code is not marked Detected and Codex is preselected. Choosing Claude Code still installs correctly.",
+    "notExercised": "Window rendering and clicks, the browser download, the Gatekeeper prompt and Open Anyway, and the device API."
+  },
+  "tests": "Installer 71/71, setup window 5/5 (including the new linked-folder test, which failed before the fix) and setup-kit Python 25 OK, run on this PC for this record. Bridge tests were not rerun: the runtime archive is unchanged.",
+  "device": "Not contacted. Setup does not contact the device, and the runtime archive (MCP server and device API client) is unchanged from easy-setup-r2.",
+  "providerLogin": "Not exercised"
+}

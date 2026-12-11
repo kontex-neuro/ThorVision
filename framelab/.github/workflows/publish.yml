@@ -1,0 +1,610 @@
+name: Publish Installers
+
+# Builds the FrameLab setup kit, wraps it in a Windows installer and a macOS disk image with a
+# private Node.js runtime, and publishes them to the release bucket.
+#
+#   tag vX.Y.Z       release: signed, uploaded to dist/vX.Y.Z/<platform>/, then a GitHub Release
+#   tag dev-vX.Y.Z   dev build: signed, uploaded to dev/vX.Y.Z/<platform>/ (may be overwritten)
+#   pull request     tests and the setup kit only. Add the "build-installers" label to also build
+#                    unsigned installers and run their install checks. Nothing is uploaded.
+#
+# aggregate-versions.yml rebuilds versions.json after a publish.
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+      - 'dev-v*.*.*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to publish, e.g. v0.1.0 or dev-v0.1.0'
+        required: true
+        type: string
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    # Stops a step at the first failing command, also inside a pipeline. Windows steps name pwsh.
+    shell: bash
+
+jobs:
+  plan:
+    name: Resolve version
+    # A label other than build-installers changes nothing here.
+    if: github.event.action != 'labeled' || github.event.label.name == 'build-installers'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      ref: ${{ steps.resolve.outputs.ref }}
+      publish: ${{ steps.resolve.outputs.publish }}
+      installers: ${{ steps.resolve.outputs.installers }}
+      environment: ${{ steps.resolve.outputs.environment }}
+      r2_prefix: ${{ steps.resolve.outputs.r2_prefix }}
+      version: ${{ steps.version.outputs.version }}
+      node_version: ${{ steps.version.outputs.node_version }}
+    steps:
+      - name: Resolve tag and mode
+        id: resolve
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+          INSTALLERS_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'build-installers') }}
+        run: |
+          if [ "$EVENT_NAME" = pull_request ]; then
+            # Unsigned validation build: the manifest is written as a dev manifest and never uploaded.
+            {
+              echo "ref="
+              echo "publish=false"
+              echo "installers=$INSTALLERS_LABEL"
+              echo "environment=dev"
+              echo "r2_prefix=dev"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ "$EVENT_NAME" = workflow_dispatch ]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="${GITHUB_REF#refs/tags/}"
+          fi
+          if [[ "$TAG" == dev-v* ]]; then
+            VERSION="${TAG#dev-v}"
+            ENVIRONMENT=dev
+            R2_PREFIX=dev
+          elif [[ "$TAG" == v* ]]; then
+            VERSION="${TAG#v}"
+            ENVIRONMENT=release
+            R2_PREFIX=dist
+          else
+            echo "::error::Tag '$TAG' does not match vX.Y.Z or dev-vX.Y.Z."
+            exit 1
+          fi
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Version '$VERSION' is not strict SemVer X.Y.Z."
+            exit 1
+          fi
+          {
+            echo "ref=refs/tags/$TAG"
+            echo "tag_version=$VERSION"
+            echo "publish=true"
+            echo "installers=true"
+            echo "environment=$ENVIRONMENT"
+            echo "r2_prefix=$R2_PREFIX"
+          } >> "$GITHUB_OUTPUT"
+          echo "Publishing $TAG: version $VERSION to $R2_PREFIX/ ($ENVIRONMENT)."
+
+      - name: Check publishing secrets
+        if: steps.resolve.outputs.publish == 'true'
+        env:
+          EV_CERT_BASE64: ${{ secrets.EV_CERT_BASE64 }}
+          GCP_WIF_PROVIDER: ${{ secrets.GCP_WIF_PROVIDER }}
+          GCP_SA_EMAIL: ${{ secrets.GCP_SA_EMAIL }}
+          KMS_KEY_PATH: ${{ secrets.KMS_KEY_PATH }}
+          CERTIFICATE_BASE64: ${{ secrets.CERTIFICATE_BASE64 }}
+          CERTIFICATE_PWD: ${{ secrets.CERTIFICATE_PWD }}
+          KEYCHAIN_PWD: ${{ secrets.KEYCHAIN_PWD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          TEAM_ID: ${{ secrets.TEAM_ID }}
+          APP_PWD: ${{ secrets.APP_PWD }}
+          CF_R2_ACCESS_KEY_ID: ${{ secrets.CF_R2_ACCESS_KEY_ID }}
+          CF_R2_SECRET_ACCESS_KEY: ${{ secrets.CF_R2_SECRET_ACCESS_KEY }}
+          CF_R2_REGION: ${{ secrets.CF_R2_REGION }}
+          CF_R2_ENDPOINT: ${{ secrets.CF_R2_ENDPOINT }}
+          CF_R2_BUCKET: ${{ secrets.CF_R2_BUCKET }}
+          CF_ZONE_ID: ${{ secrets.CF_ZONE_ID }}
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CF_PUBLIC_DOMAIN: ${{ secrets.CF_PUBLIC_DOMAIN }}
+        run: |
+          # Stop before the build and signing jobs start when a secret is not set.
+          missing=""
+          for name in EV_CERT_BASE64 GCP_WIF_PROVIDER GCP_SA_EMAIL KMS_KEY_PATH \
+                      CERTIFICATE_BASE64 CERTIFICATE_PWD KEYCHAIN_PWD APPLE_ID TEAM_ID APP_PWD \
+                      CF_R2_ACCESS_KEY_ID CF_R2_SECRET_ACCESS_KEY CF_R2_REGION CF_R2_ENDPOINT CF_R2_BUCKET \
+                      CF_ZONE_ID CF_API_TOKEN CF_PUBLIC_DOMAIN; do
+            if [ -z "${!name}" ]; then
+              missing="$missing $name"
+            fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Repository secrets not set:$missing"
+            exit 1
+          fi
+
+      - name: Check the release bucket
+        if: steps.resolve.outputs.publish == 'true'
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.CF_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.CF_R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: ${{ secrets.CF_R2_REGION }}
+          AWS_ENDPOINT_URL: ${{ secrets.CF_R2_ENDPOINT }}
+          CF_R2_BUCKET: ${{ secrets.CF_R2_BUCKET }}
+        run: |
+          python3 << 'PYEOF'
+          import json, os, re, subprocess, sys
+
+          # versions.json presents everything under dist/ and dev/ as releases of one product, so
+          # these installers must not go to a bucket that holds another product.
+          expected = re.compile(
+              r"(dist|dev)/v\d+\.\d+\.\d+/[a-z0-9][a-z0-9\-]*/(manifest\.json|FrameLab-Agent-[^/]+)$"
+          )
+          other = []
+          for prefix in ("dist/", "dev/"):
+              result = subprocess.run(
+                  ["aws", "s3api", "list-objects-v2", "--bucket", os.environ["CF_R2_BUCKET"],
+                   "--prefix", prefix, "--query", "Contents[].Key", "--output", "json"],
+                  stdout=subprocess.PIPE, text=True, check=True,
+              )
+              other += [key for key in json.loads(result.stdout or "[]") or [] if not expected.match(key)]
+          if other:
+              print("::error::CF_R2_BUCKET holds files that are not FrameLab installers, such as "
+                    + ", ".join(other[:3]) + ". Publish FrameLab to a bucket of its own.")
+              sys.exit(1)
+          print("The release bucket holds FrameLab installers only.")
+          PYEOF
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.resolve.outputs.ref }}
+
+      - name: Check version and release notes
+        id: version
+        env:
+          TAG_VERSION: ${{ steps.resolve.outputs.tag_version }}
+          ENVIRONMENT: ${{ steps.resolve.outputs.environment }}
+          PUBLISH: ${{ steps.resolve.outputs.publish }}
+        run: |
+          node tools/check-release-metadata.mjs
+          VERSION=$(python3 -c "import json; print(json.load(open('release-plan.json'))['version'])")
+          if [ -n "$TAG_VERSION" ] && [ "$TAG_VERSION" != "$VERSION" ]; then
+            echo "::error::Tag version $TAG_VERSION does not match release-plan.json version $VERSION."
+            exit 1
+          fi
+          if [ "$PUBLISH" = true ] && [ "$ENVIRONMENT" = release ]; then
+            python3 packaging/installers/release_manifest.py notes --version "$VERSION"
+          fi
+          NODE_VERSION=$(python3 -c "import json; print(json.load(open('packaging/installers/node-runtime.json'))['version'])")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "node_version=$NODE_VERSION" >> "$GITHUB_OUTPUT"
+
+  package:
+    name: Test and build setup kit
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.ref }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ needs.plan.outputs.node_version }}
+          cache: npm
+          cache-dependency-path: agent-bridge/package-lock.json
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Install build dependencies
+        run: npm ci --prefix agent-bridge
+
+      - name: Download the reference setup kit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # release-plan.json names the reference kit and its SHA-256; build-package.py verifies it.
+          read -r NAME ARCHIVE < <(python -c "import json; build = json.load(open('release-plan.json'))['currentPcDevelopmentBuild']; print(build['name'], build['setupArchive'])")
+          gh release download "reference-$NAME" --pattern "$(basename "$ARCHIVE")" --dir "$(dirname "$ARCHIVE")"
+
+      - name: Run tests
+        run: |
+          python -m unittest discover -s tools/setup-kit/scripts -p "test_*.py"
+          python -m unittest discover -s packaging/installers -p "test_*.py"
+          node --test packaging/reference-installer/test/*.test.mjs packaging/reference-installer/claude/test/*.test.mjs packaging/reference-installer/claude/*.test.mjs
+
+      - name: Build the setup kit
+        run: python build-package.py --name "FrameLab-Agent-${VERSION}-setup-kit" --output-dir build/kit
+
+      - name: Test the packaged runtime
+        # The build leaves the runtime package that the kit ships in agent-bridge/.release-build/package.
+        run: node --test agent-bridge/deployment/test/*.test.mjs
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: setup-kit
+          path: |
+            build/kit/*.zip
+            build/kit/*.zip.sha256
+            build/kit/*.build.json
+          if-no-files-found: error
+          # Private repositories share a small artifact quota: the kit only travels between jobs.
+          retention-days: 1
+
+  windows:
+    name: Windows installer
+    needs: [plan, package]
+    if: needs.plan.outputs.installers == 'true'
+    runs-on: windows-2022
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PLATFORM: windows-x64
+      VERSION: ${{ needs.plan.outputs.version }}
+      PUBLISH: ${{ needs.plan.outputs.publish }}
+      RELEASE_ENV: ${{ needs.plan.outputs.environment }}
+      R2_PREFIX: ${{ needs.plan.outputs.r2_prefix }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.ref }}
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: setup-kit
+          path: build/kit
+
+      - name: Unpack the setup kit and fetch Node.js
+        shell: pwsh
+        run: |
+          $kit = @(Get-Item build/kit/*.zip)
+          if ($kit.Count -ne 1) { throw "Expected one setup kit ZIP, found $($kit.Count)." }
+          python -c "import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall('kit')" $kit[0].FullName
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # stage.py checks the archive against the SHA-256 pinned in node-runtime.json.
+          $runtime = Get-Content packaging/installers/node-runtime.json -Raw | ConvertFrom-Json
+          $archive = $runtime.archives.($env:PLATFORM).file
+          curl.exe --fail --location --retry 3 --output $archive "$($runtime.source)$archive"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "NODE_ARCHIVE=$archive" >> $env:GITHUB_ENV
+
+      - name: Authenticate to Google Cloud for EV signing
+        if: env.PUBLISH == 'true'
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ secrets.GCP_SA_EMAIL }}
+
+      - name: Prepare EV signing
+        if: env.PUBLISH == 'true'
+        shell: pwsh
+        env:
+          EV_CERT_BASE64: ${{ secrets.EV_CERT_BASE64 }}
+        run: |
+          $certPath = Join-Path $env:RUNNER_TEMP 'ev_cert.crt'
+          [System.IO.File]::WriteAllBytes($certPath, [Convert]::FromBase64String($env:EV_CERT_BASE64))
+
+          # Google Cloud KMS CNG provider: signtool reaches the EV key in the HSM through it.
+          $zipUrl = 'https://github.com/GoogleCloudPlatform/kms-integrations/releases/download/cng-v1.4/kmscng-1.4-windows-amd64.zip'
+          $expectedSha256 = '3c3570e4c7ff6e5ce21874b9cd595227e9e8bbe8183023f8121124c0e80738a3'
+          $zipPath = Join-Path $env:RUNNER_TEMP 'kmscng.zip'
+          $extractDir = Join-Path $env:RUNNER_TEMP 'kmscng'
+          Invoke-WebRequest -Uri $zipUrl -OutFile $zipPath
+          $actualSha256 = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLower()
+          if ($actualSha256 -ne $expectedSha256) { throw "kmscng zip SHA-256 mismatch (expected $expectedSha256, got $actualSha256)." }
+          Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
+          $msi = Get-ChildItem -Path $extractDir -Filter '*.msi' -Recurse | Select-Object -First 1
+          if (-not $msi) { throw 'kmscng MSI not found in the downloaded archive.' }
+          $install = Start-Process msiexec.exe -ArgumentList "/i `"$($msi.FullName)`" /qn /norestart" -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "kmscng MSI install failed with exit code $($install.ExitCode)." }
+
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
+            Sort-Object FullName | Select-Object -Last 1 -ExpandProperty FullName
+          if (-not $signtool) { throw 'signtool.exe not found in Windows Kits.' }
+          "EV_CERT=$certPath" >> $env:GITHUB_ENV
+          "SIGNTOOL=$signtool" >> $env:GITHUB_ENV
+
+      - name: Build the installer
+        shell: pwsh
+        env:
+          KMS_KEY_PATH: ${{ secrets.KMS_KEY_PATH }}
+        run: |
+          $arguments = @{
+            Handoff     = "kit/FrameLab-Agent-${env:VERSION}-setup-kit"
+            NodeArchive = $env:NODE_ARCHIVE
+            OutputDir   = 'build/win'
+          }
+          if ($env:PUBLISH -eq 'true') {
+            # Inno Setup runs this for the uninstaller and for the installer: $q is a quotation mark,
+            # $f the file to sign. It retries on failure (SignToolRetryCount in FrameLab.iss).
+            $arguments.SignCommand = '$q' + $env:SIGNTOOL + '$q sign /v /fd sha256 /tr http://timestamp.digicert.com /td sha256' +
+              ' /csp $qGoogle Cloud KMS Provider$q /kc $q' + $env:KMS_KEY_PATH + '$q /f $q' + $env:EV_CERT + '$q $f'
+          }
+          $installer = @(./packaging/installers/windows/build.ps1 @arguments)[-1]
+          if ($env:PUBLISH -eq 'true') {
+            & $env:SIGNTOOL verify /v /pa $installer
+            if ($LASTEXITCODE) { throw "Signature verification failed for $installer." }
+          }
+          "INSTALLER=$installer" >> $env:GITHUB_ENV
+          "INSTALLER_NAME=$(Split-Path $installer -Leaf)" >> $env:GITHUB_ENV
+
+      - name: Install, set up and uninstall
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'FL'
+          $log = Join-Path $env:RUNNER_TEMP 'install.log'
+          $install = Start-Process $env:INSTALLER -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-',
+            '/CURRENTUSER', "/DIR=`"$dir`"", "/LOG=`"$log`"") -Wait -PassThru
+          if ($install.ExitCode) {
+            Get-Content $log -Tail 40
+            throw "The installer failed with exit code $($install.ExitCode)."
+          }
+
+          # Setup for Codex and Claude Code with the installed Node.js only, in a temporary home.
+          & "$dir\node\node.exe" packaging/installers/smoke-test.mjs --setup "$dir\setup"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+          if ($env:PUBLISH -eq 'true') {
+            $signature = Get-AuthenticodeSignature "$dir\unins000.exe"
+            if ($signature.Status -ne 'Valid') { throw "The uninstaller signature is $($signature.Status)." }
+          }
+          $uninstall = Start-Process "$dir\unins000.exe" -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') -Wait -PassThru
+          if ($uninstall.ExitCode) { throw "The uninstaller failed with exit code $($uninstall.ExitCode)." }
+          for ($wait = 0; (Test-Path $dir) -and $wait -lt 30; $wait++) { Start-Sleep -Seconds 1 }
+          if (Test-Path $dir) { throw "Uninstall left $dir behind." }
+
+      - name: Write manifest.json
+        shell: pwsh
+        run: |
+          # After signing: the manifest records the size and SHA-256 of the file users download.
+          python packaging/installers/release_manifest.py manifest --version $env:VERSION --platform $env:PLATFORM `
+            --environment $env:RELEASE_ENV --artifact $env:INSTALLER --output build/manifest.json
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Upload to R2
+        if: env.PUBLISH == 'true'
+        shell: bash
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.CF_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.CF_R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: ${{ secrets.CF_R2_REGION }}
+          AWS_ENDPOINT_URL: ${{ secrets.CF_R2_ENDPOINT }}
+          CF_R2_BUCKET: ${{ secrets.CF_R2_BUCKET }}
+        run: |
+          if ! command -v aws > /dev/null 2>&1; then
+            python -m pip install awscli
+          fi
+          R2_FOLDER="${R2_PREFIX}/v${VERSION}/${PLATFORM}"
+          R2_DEST="s3://${CF_R2_BUCKET}/${R2_FOLDER}"
+          # A release folder is never overwritten. Counting on a line of its own stops the step when
+          # the listing fails, so a failed listing cannot pass for an empty folder. aws.exe ends its
+          # lines with a carriage return.
+          EXISTING=$(aws s3api list-objects-v2 --bucket "$CF_R2_BUCKET" --prefix "${R2_FOLDER}/" \
+            --query 'length(Contents || `[]`)' --output text | tr -d '\r')
+          if [ "$RELEASE_ENV" = release ] && [ "$EXISTING" != 0 ]; then
+            echo "::error::${R2_DEST}/ already exists. Bump the version instead of overwriting a release."
+            exit 1
+          fi
+          aws s3 cp "build/win/${INSTALLER_NAME}" "${R2_DEST}/${INSTALLER_NAME}" --content-type application/octet-stream
+          aws s3 cp build/manifest.json "${R2_DEST}/manifest.json" --content-type application/json
+          echo "Upload complete: ${R2_DEST}/"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-x64
+          path: |
+            build/win/*.exe
+            build/manifest.json
+          if-no-files-found: error
+          retention-days: 3
+
+  macos:
+    name: macOS disk image
+    needs: [plan, package]
+    if: needs.plan.outputs.installers == 'true'
+    runs-on: macos-15
+    # macOS minutes count tenfold. A normal run takes a few minutes; notarization adds a few more.
+    timeout-minutes: 30
+    env:
+      PLATFORM: macos-arm64
+      VERSION: ${{ needs.plan.outputs.version }}
+      NODE_VERSION: ${{ needs.plan.outputs.node_version }}
+      PUBLISH: ${{ needs.plan.outputs.publish }}
+      RELEASE_ENV: ${{ needs.plan.outputs.environment }}
+      R2_PREFIX: ${{ needs.plan.outputs.r2_prefix }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.ref }}
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: setup-kit
+          path: build/kit
+
+      - name: Unpack the setup kit and fetch Node.js
+        run: |
+          python3 -c "import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall('kit')" build/kit/*.zip
+          # stage.py checks the archive against the SHA-256 pinned in node-runtime.json.
+          read -r SOURCE ARCHIVE < <(python3 -c "import json, os; runtime = json.load(open('packaging/installers/node-runtime.json')); print(runtime['source'], runtime['archives'][os.environ['PLATFORM']]['file'])")
+          curl --fail --location --retry 3 --output "$ARCHIVE" "$SOURCE$ARCHIVE"
+          echo "NODE_ARCHIVE=$ARCHIVE" >> "$GITHUB_ENV"
+
+      - name: Import the Developer ID certificate
+        if: env.PUBLISH == 'true'
+        env:
+          CERTIFICATE_BASE64: ${{ secrets.CERTIFICATE_BASE64 }}
+          CERTIFICATE_PWD: ${{ secrets.CERTIFICATE_PWD }}
+          KEYCHAIN_PWD: ${{ secrets.KEYCHAIN_PWD }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/build.keychain-db"
+          echo "$CERTIFICATE_BASE64" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$KEYCHAIN_PWD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PWD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$KEYCHAIN" -P "$CERTIFICATE_PWD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PWD" "$KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/certificate.p12"
+          IDENTITY=$(security find-identity -v -p codesigning "$KEYCHAIN" | awk -F'"' '/Developer ID Application/ && !found { print $2; found = 1 }')
+          if [ -z "$IDENTITY" ]; then
+            echo "::error::CERTIFICATE_BASE64 holds no valid Developer ID Application identity."
+            exit 1
+          fi
+          echo "SIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+
+      - name: Build the disk image
+        run: |
+          ARGUMENTS=(--handoff "kit/FrameLab-Agent-${VERSION}-setup-kit" --node-archive "$NODE_ARCHIVE" --output-dir build/mac)
+          if [ "$PUBLISH" = true ]; then
+            ARGUMENTS+=(--sign "$SIGN_IDENTITY")
+          fi
+          DMG=$(bash packaging/installers/macos/build.sh "${ARGUMENTS[@]}")
+          echo "DMG=$DMG" >> "$GITHUB_ENV"
+          echo "DMG_NAME=$(basename "$DMG")" >> "$GITHUB_ENV"
+
+      - name: Notarize and staple
+        if: env.PUBLISH == 'true'
+        timeout-minutes: 20
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          TEAM_ID: ${{ secrets.TEAM_ID }}
+          APP_PWD: ${{ secrets.APP_PWD }}
+        run: |
+          RESULT="$RUNNER_TEMP/notarization.json"
+          # Carry on when notarytool ends with a failure: the status below decides, and Apple's log
+          # says which file was rejected and why.
+          xcrun notarytool submit "$DMG" --apple-id "$APPLE_ID" --team-id "$TEAM_ID" --password "$APP_PWD" \
+            --wait --output-format json > "$RESULT" || echo "notarytool submit ended with exit status $?."
+          cat "$RESULT"
+          field() { python3 -c "import json, sys; print(json.load(open(sys.argv[1])).get(sys.argv[2], ''))" "$RESULT" "$1" 2> /dev/null || true; }
+          STATUS=$(field status)
+          if [ "$STATUS" != Accepted ]; then
+            SUBMISSION=$(field id)
+            if [ -n "$SUBMISSION" ]; then
+              xcrun notarytool log "$SUBMISSION" --apple-id "$APPLE_ID" --team-id "$TEAM_ID" --password "$APP_PWD" || true
+            fi
+            echo "::error::Notarization ended with status '${STATUS:-unknown}'."
+            exit 1
+          fi
+          xcrun stapler staple "$DMG"
+          xcrun stapler validate "$DMG"
+          spctl --assess --type open --context context:primary-signature --verbose=2 "$DMG"
+
+      - name: Open the disk image and set up
+        run: |
+          MOUNT=$(mktemp -d)
+          hdiutil attach -readonly -nobrowse -mountpoint "$MOUNT" "$DMG"
+          trap 'hdiutil detach "$MOUNT" -force' EXIT
+          APP="$MOUNT/FrameLab Setup.app"
+          codesign --verify --deep --strict "$APP"
+          if [ "$PUBLISH" = true ]; then
+            spctl --assess --type execute --verbose=2 "$APP"
+          fi
+
+          # The app copies its Node.js runtime to a fixed folder in the home folder and prints its path.
+          TEST_HOME=$(mktemp -d)
+          NODE_BIN=$(HOME="$TEST_HOME" "$APP/Contents/MacOS/FrameLab Setup" --print-node)
+          test "$NODE_BIN" = "$TEST_HOME/.thorvision/node/v${NODE_VERSION}-darwin-arm64/bin/node"
+          MODIFIED=$(stat -f %m "$NODE_BIN")
+
+          # Setup for Codex and Claude Code with that runtime only, in a temporary home.
+          "$NODE_BIN" packaging/installers/smoke-test.mjs --setup "$APP/Contents/Resources/setup"
+
+          # A second start reuses the copy: an agent may be running it as the MCP server.
+          HOME="$TEST_HOME" "$APP/Contents/MacOS/FrameLab Setup" --print-node
+          test "$(stat -f %m "$NODE_BIN")" = "$MODIFIED"
+
+      - name: Write manifest.json
+        run: |
+          # After notarization: stapling changes the disk image, and the manifest records the file users download.
+          python3 packaging/installers/release_manifest.py manifest --version "$VERSION" --platform "$PLATFORM" \
+            --environment "$RELEASE_ENV" --artifact "$DMG" --output build/manifest.json
+
+      - name: Upload to R2
+        if: env.PUBLISH == 'true'
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.CF_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.CF_R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: ${{ secrets.CF_R2_REGION }}
+          AWS_ENDPOINT_URL: ${{ secrets.CF_R2_ENDPOINT }}
+          CF_R2_BUCKET: ${{ secrets.CF_R2_BUCKET }}
+        run: |
+          if ! command -v aws > /dev/null 2>&1; then
+            brew install awscli
+          fi
+          R2_FOLDER="${R2_PREFIX}/v${VERSION}/${PLATFORM}"
+          R2_DEST="s3://${CF_R2_BUCKET}/${R2_FOLDER}"
+          # A release folder is never overwritten. Counting on a line of its own stops the step when
+          # the listing fails, so a failed listing cannot pass for an empty folder.
+          EXISTING=$(aws s3api list-objects-v2 --bucket "$CF_R2_BUCKET" --prefix "${R2_FOLDER}/" \
+            --query 'length(Contents || `[]`)' --output text)
+          if [ "$RELEASE_ENV" = release ] && [ "$EXISTING" != 0 ]; then
+            echo "::error::${R2_DEST}/ already exists. Bump the version instead of overwriting a release."
+            exit 1
+          fi
+          aws s3 cp "$DMG" "${R2_DEST}/${DMG_NAME}" --content-type application/octet-stream
+          aws s3 cp build/manifest.json "${R2_DEST}/manifest.json" --content-type application/json
+          echo "Upload complete: ${R2_DEST}/"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-arm64
+          path: |
+            build/mac/*.dmg
+            build/manifest.json
+          if-no-files-found: error
+          retention-days: 3
+
+  github-release:
+    name: GitHub Release
+    needs: [plan, windows, macos]
+    if: needs.plan.outputs.publish == 'true' && needs.plan.outputs.environment == 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.ref }}
+
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 packaging/installers/release_manifest.py notes --version "$VERSION" > "$RUNNER_TEMP/release_notes.md"
+          gh release create "v${VERSION}" --title "v${VERSION}" --notes-file "$RUNNER_TEMP/release_notes.md" --verify-tag

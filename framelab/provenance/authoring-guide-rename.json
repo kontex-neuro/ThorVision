@@ -1,0 +1,15 @@
+{
+  "date": "2026-11-24",
+  "skill": "framelab:authoring-guide",
+  "path": "agent-bridge/plugins/thorvision-framelab/skills/authoring-guide/SKILL.md",
+  "userInvocable": false,
+  "agentInvocationEnabled": true,
+  "previousAnalyticsDirectoryRemoved": true,
+  "instructionBodyPreserved": true,
+  "relativeReferencesResolved": true,
+  "pluginVersion": "0.3.21-experimental.4",
+  "pluginStrictValidation": "passed; skill visibility confirmed in source frontmatter, not by a live installed command-menu check",
+  "installed": false,
+  "sealedBaselineModified": false,
+  "skillSha256": "56a61e4e8ad694da4762cc972c3b719e1283ead7650431e5ae8bb7c7b83dda1b"
+}

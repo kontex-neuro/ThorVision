@@ -1,0 +1,92 @@
+{
+  "date": "2026-11-24",
+  "scope": "Targeted native Claude command and plugin-namespace rename in the copied FrameLab workspace only.",
+  "workspace": "C:\\Users\\kontex\\Desktop\\project\\framelab",
+  "runtimeVersion": "0.2.7-experimental.1",
+  "plugin": {
+    "name": "framelab",
+    "version": "0.3.21-experimental.3",
+    "physicalFolderRetained": "agent-bridge/plugins/thorvision-framelab",
+    "mcpServerIdentity": "plugin:framelab:framelab",
+    "launcherAllowedTools": "mcp__plugin_framelab_framelab__*"
+  },
+  "commands": {
+    "start": "/start-framelab",
+    "paneShortcut": "/framelab",
+    "close": "/close-framelab",
+    "digitalIO": "/framelab:digital-io",
+    "startupSkillFallback": "/framelab:start-framelab",
+    "registration": "The native session.start handler lists existing commands and registers start-framelab only when no static startup skill already provides that name. The command.run handler is retained in both cases.",
+    "closeBehavior": "Leaves FrameLab authoring mode and closes the pane without stopping camera capture or an active analysis. Existing busy-operation and abandoned-authoring handling is retained."
+  },
+  "verification": {
+    "host": "Claude Code 2.1.312 on Windows",
+    "nativeTests": {
+      "command": "claude plugin test C:\\Users\\kontex\\Desktop\\project\\framelab\\agent-bridge\\plugins\\thorvision-framelab",
+      "passed": 84,
+      "failed": 0,
+      "exitCode": 0,
+      "newCoverage": [
+        "Canonical commands register when no startup alias is installed.",
+        "An existing startup skill is preserved without duplicate registration.",
+        "start-framelab opens the native pane using the new MCP namespace without activating camera capture or analysis.",
+        "close-framelab closes the pane, preserves a running analysis, and stops workflow injection into unrelated prompts."
+      ]
+    },
+    "strictValidation": {
+      "command": "claude plugin validate --json --strict C:\\Users\\kontex\\Desktop\\project\\framelab\\agent-bridge\\plugins\\thorvision-framelab",
+      "success": true,
+      "manifestErrors": 0,
+      "manifestWarnings": 0,
+      "hookErrors": 0,
+      "hookWarnings": 0,
+      "exitCode": 0,
+      "directorySubmissionQualified": false,
+      "directoryNotes": "The default report separately flags missing plugin-local license metadata/icon and incomplete directory policy checks. No directory-profile qualification or publication is claimed."
+    },
+    "isolation": "Tests and validation used scratch CLAUDE_CONFIG_DIR values, restored afterward. Native tests mock host HTTP and MCP events; no model call or live device action occurred.",
+    "oldCommandNameScan": "No previous requested command names, old native MCP server identity, old launcher MCP prefix, or old native plugin version remained in agent-bridge source/docs scanned outside generated artifacts.",
+    "analyticsSkill": {
+      "nameUnchanged": "analytics",
+      "bytesMatchOriginal": true,
+      "sha256": "3a299caaf237896ecad8ee50269d82e2dd6a2beb4f2eac0fe68673ff723c2873"
+    },
+    "startupInstallerTests": {
+      "command": "node --test packaging/reference-installer/claude/test/startup-skill.test.mjs",
+      "passed": 3,
+      "failed": 0,
+      "coverage": [
+        "Project-local first-turn alias and identical repeat",
+        "Unmanaged and user-edited skills preserved on conflict",
+        "Managed update backs up original contents"
+      ]
+    },
+    "setupExporterTests": {
+      "command": "python -m unittest discover -s tools/setup-kit/scripts -p 'test_*.py'",
+      "passed": 16,
+      "failed": 0,
+      "coverage": "Current plugin identity and reviewed installer adapters propagate into exported distribution; prior collection/cache checks continue to pass."
+    },
+    "sealedBaselineUnchanged": true
+  },
+  "changedAgentBridgeFiles": [
+    "plugins/.claude-plugin/marketplace.json",
+    "plugins/thorvision-framelab/.claude-plugin/plugin.json",
+    "plugins/thorvision-framelab/hooks/register.js",
+    "plugins/thorvision-framelab/hooks/start-mcp.mjs",
+    "plugins/thorvision-framelab/skills/start/SKILL.md",
+    "plugins/thorvision-framelab/tests/control.test.ts",
+    "plugins/thorvision-framelab/README.md",
+    "scripts/start-claude-control.ps1",
+    "plugins/thorvision-control/.claude-plugin/plugin.json",
+    "plugins/thorvision-control/skills/migrate/SKILL.md"
+  ],
+  "notPerformed": [
+    "Product installation or modification of user host settings",
+    "Live camera/device calls or restarts",
+    "Broad runtime robustness qualification",
+    "Runtime rebuild or baseline archive mutation",
+    "Git commit, push, or publication"
+  ],
+  "implementationBoundary": "Source changes and targeted local native, startup-installer, and exporter tests are complete. A new installation package has not been built or installed; live acceptance and broad runtime robustness testing remain pending."
+}

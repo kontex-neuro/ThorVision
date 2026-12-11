@@ -1,0 +1,213 @@
+{
+  "schema": "thorvision.framelab-candidate-qualification/1",
+  "date": "2026-11-26",
+  "product": "ThorVision FrameLab Agent",
+  "version": "0.1.0",
+  "candidate": 9,
+  "status": "Local development candidate; publication and full platform acceptance pending",
+  "setupFile": "FrameLab-Agent-0.1.0-Setup-candidate9.zip",
+  "setupZipSha256": "3fd697a6fc1eaef43541605886cb8f952560c6a4116e766e6e28151bc288872b",
+  "runtimeArchiveSha256": "eaafa273f2af9341afeb87840302d06bbd4e82f3918b976fc0d8b258142d3af4",
+  "windowsNtpHelperSha256": "b784e115a0afb6446067b0859c39bf2400d5adefc236cf12ee2caaa460697221",
+  "changes": [
+    "Report device analysis capacity and read-only clock readiness in both user interfaces and doctor",
+    "Include reviewed native Windows Time provisioning helper and time-source/download-relay instructions"
+  ],
+  "deviceCandidate": {
+    "product": "AIO",
+    "version": "0.1.11",
+    "tag": "dev-aio-v0.1.11",
+    "sourceCommit": "6e2028029a384f9b7775b2aeb04563d4ff722838",
+    "applicationSha256": "e95669601d37ef06e0b8c1e567673a974bf416246839ae728545278904c013ba",
+    "updaterMigrationSha256": "24b8c2d9b565a93f4ca3acdcbb7c3235662d6fb973624b7d75777bab11b39bfa",
+    "changes": [
+      "AIO packaged analysis capacity2; generic runtime default1",
+      "Cached-dependency fixture revalidation on eligible saved-analysis restart after runtime identity changes",
+      "All-or-none startup when saved active analyses exceed capacity; genuine prior faults preserved",
+      "Windows/standard native NTP source profiles and exact-owned override migration",
+      "Fresh UTC and bounded background native clock diagnostics"
+    ]
+  },
+  "checks": {
+    "agentTests": {
+      "passed": 215,
+      "skipped": 1
+    },
+    "packagedRuntimeTestsPassed": 20,
+    "nativeClaudeTestsPassed": 62,
+    "exporterCollectorTestsPassed": 18,
+    "isolatedWindowsInstalls": {
+      "clean-Claude": {
+        "host": "Claude",
+        "mode": "clean",
+        "scope": "user",
+        "deviceProbe": false,
+        "runtimeSha256": "eaafa273f2af9341afeb87840302d06bbd4e82f3918b976fc0d8b258142d3af4",
+        "passes": 1,
+        "cachedPluginFiles": 17
+      },
+      "clean-Codex": {
+        "host": "Codex",
+        "mode": "clean",
+        "scope": "both",
+        "deviceProbe": false,
+        "runtimeSha256": "eaafa273f2af9341afeb87840302d06bbd4e82f3918b976fc0d8b258142d3af4",
+        "passes": 1
+      },
+      "upgrade-Claude": {
+        "host": "Claude",
+        "mode": "upgrade",
+        "scope": "user",
+        "deviceProbe": false,
+        "runtimeSha256": "eaafa273f2af9341afeb87840302d06bbd4e82f3918b976fc0d8b258142d3af4",
+        "passes": 2,
+        "cachedPluginFiles": 17
+      },
+      "upgrade-Codex": {
+        "host": "Codex",
+        "mode": "upgrade",
+        "scope": "both",
+        "deviceProbe": false,
+        "runtimeSha256": "eaafa273f2af9341afeb87840302d06bbd4e82f3918b976fc0d8b258142d3af4",
+        "passes": 2
+      }
+    },
+    "nativeAndWebSyntheticChecks": {
+      "engine": "Claude Desktop 2.1.330",
+      "commands": [
+        "framelab"
+      ],
+      "nativeJpegImages": 2,
+      "independentWebJpegImages": 2,
+      "nativeFormatCatalogsFullyReachable": {
+        "a": 97,
+        "b": 97
+      },
+      "selectedLastFormatBoth": true,
+      "maxOptionsInTestedNativeSelector": 63,
+      "examples": 3,
+      "bothSurfaces": [
+        2,
+        2
+      ],
+      "nativeFocus": [
+        2,
+        1
+      ],
+      "hiddenNative": [
+        1,
+        1
+      ],
+      "secondsToReleaseHiddenNative": 2.02,
+      "nativeClosed": [
+        1,
+        1
+      ],
+      "nativeReopened": [
+        2,
+        2
+      ],
+      "webClosed": [
+        1,
+        1
+      ],
+      "allClosed": [
+        0,
+        0
+      ],
+      "nativeAnalysisViewAndReturn": true,
+      "sourceStartsOrChanges": 0,
+      "modelCalls": 0,
+      "source": "in-memory camera simulation",
+      "nativeCapacityAndTimeDiagnostics": true,
+      "webCapacityAndTimeDiagnostics": true
+    },
+    "largeJpegSyntheticChecks": {
+      "engine": "Claude Desktop 2.1.330",
+      "commands": [
+        "framelab"
+      ],
+      "nativeJpegImages": 2,
+      "independentWebJpegImages": 2,
+      "nativeFormatCatalogsFullyReachable": {
+        "a": 97,
+        "b": 97
+      },
+      "selectedLastFormatBoth": true,
+      "maxOptionsInTestedNativeSelector": 63,
+      "examples": 3,
+      "bothSurfaces": [
+        2,
+        2
+      ],
+      "nativeFocus": [
+        2,
+        1
+      ],
+      "hiddenNative": [
+        1,
+        1
+      ],
+      "secondsToReleaseHiddenNative": 1.92,
+      "nativeClosed": [
+        1,
+        1
+      ],
+      "nativeReopened": [
+        2,
+        2
+      ],
+      "webClosed": [
+        1,
+        1
+      ],
+      "allClosed": [
+        0,
+        0
+      ],
+      "nativeAnalysisViewAndReturn": true,
+      "sourceStartsOrChanges": 0,
+      "modelCalls": 0,
+      "source": "in-memory camera simulation",
+      "texturedSourceBytes": [
+        256154,
+        225340
+      ],
+      "nativeThumbnailsBytes": {
+        "Live video from Mock 4x3": 94313,
+        "Live video from Mock recorder": 17058
+      },
+      "differentJpegsObservedForEachCameraOnBothSurfaces": true,
+      "browserBytesMatchFixture": true
+    },
+    "handoffFileHashes": 575,
+    "distributionFileHashes": 569,
+    "unchangedOfflineNpmEntries": 96,
+    "devicePinnedBuild": "Passed full selected Python3.10 profile,4 native C++ tests, exact native ABI and staged allowlist checks",
+    "deviceLive": {
+      "twoPhysicalJpegAnalyses": true,
+      "oneH265AlongsideJpeg": true,
+      "advancingProcessedJpegPackets": true,
+      "sameCapacityRestartResume": true,
+      "thirdAnalysisRejected409": true,
+      "rollbackCapacityStartsNone": true,
+      "priorGenuineFaultPreserved": true,
+      "pypiHttpsCertificateVerification": true,
+      "originalServicesAndCaptureRestored": true,
+      "originalSavedStateUnchanged": true
+    },
+    "windowsNativeNtpWhatIf": "Passed without creating managed state",
+    "windowsNativeNtpConfigure": "Not run: Windows administrator launch returned canceled; no native configuration changes",
+    "windowsFixtureChecks": "26 full cases on each PowerShell5/7 before final review patch;10 focused lifecycle/Unicode/state checks on each after patch",
+    "deviceWindowsNtpProbe": "No reply through PC Wi-Fi before the scoped inbound rule was installed; native setup remains pending"
+  },
+  "existingUserInstallation": "Candidate9 now installed at user scope in Claude Code and Codex; see candidate9-installation.json",
+  "pending": [
+    "Native Windows/device NTP configure/restore qualification",
+    "Physical PC/device cold boot, network reconnection and sleep/wake recovery",
+    "Native macOS qualification",
+    "Full packaged-updater transaction acceptance",
+    "User acceptance with real camera scenes"
+  ],
+  "publication": "Not pushed or published"
+}

@@ -1,0 +1,91 @@
+{
+  "candidate": 11,
+  "date": "2026-11-26",
+  "runtimeArchiveSha256": "091267771e67ad24091a55eff5ca3c0058d1e1c857f6ddc22203201796a52c54",
+  "windowsX64": {
+    "node": "24.19.0",
+    "npm": "11.17.0",
+    "isolatedOfflineInstalls": {
+      "Claude": {
+        "host": "Claude",
+        "mode": "clean",
+        "scope": "user",
+        "deviceProbe": false,
+        "runtimeSha256": "091267771e67ad24091a55eff5ca3c0058d1e1c857f6ddc22203201796a52c54",
+        "passes": 2,
+        "cachedPluginFiles": 18
+      },
+      "Codex": {
+        "host": "Codex",
+        "mode": "clean",
+        "scope": "both",
+        "deviceProbe": false,
+        "runtimeSha256": "091267771e67ad24091a55eff5ca3c0058d1e1c857f6ddc22203201796a52c54",
+        "passes": 2
+      }
+    },
+    "browser": {
+      "platform": "Windows x64",
+      "widths": [
+        1320,
+        420
+      ],
+      "profiles": true,
+      "sharedPrompt": true,
+      "perCameraReview": true,
+      "cleanupProtection": true,
+      "previewLeases": true,
+      "device": "loopback fixture"
+    },
+    "nativeModFixture": {
+      "passed": 61,
+      "failed": 0,
+      "surface": "Claude Code mod test harness"
+    },
+    "claudeDesktopEngineDiscovery": {
+      "engine": "Desktop2.1.330",
+      "userPluginDiscovery": true,
+      "commands": [
+        "framelab"
+      ],
+      "framelabMcpConnected": true,
+      "modelCalls": 0
+    },
+    "standaloneTests": 20,
+    "profileNumberPersistence": "passed competing writers and restart on Windows",
+    "existingClaudeUpgrade": {
+      "host": "Claude",
+      "mode": "actual",
+      "scope": "user",
+      "deviceProbe": false,
+      "runtimeSha256": "091267771e67ad24091a55eff5ca3c0058d1e1c857f6ddc22203201796a52c54",
+      "passes": 1,
+      "cachedPluginFiles": 18,
+      "desktopEngineDiscovery": {
+        "engine": "Desktop2.1.330",
+        "userPluginDiscovery": true,
+        "commands": [
+          "framelab"
+        ],
+        "framelabMcpConnected": true,
+        "modelCalls": 0
+      }
+    }
+  },
+  "macos": {
+    "arm64": "Native installation and Desktop sidebar pending",
+    "x64": "Native installation and Desktop sidebar pending",
+    "dependencyCheck": "npm ci --offline --ignore-scripts on Windows resolved all 96 locked dependencies for darwin/arm64 and darwin/x64",
+    "instructions": "verification/macos-qualification.md"
+  },
+  "device": "Existing FrameLab API contracts reviewed. No camera-device deployment or live hardware operation was performed.",
+  "reviewedDeviceEndpoints": [
+    "/v1/state",
+    "/v1/packages",
+    "/v1/cameras/{camera}/extension",
+    "/v1/cleanup/plan",
+    "/v1/cleanup/execute"
+  ],
+  "profileIdentity": "Stable ordinal per device and local project. Device actions bind the exact package digest.",
+  "editSource": "Editing a saved profile requires the local project with matching source. Device catalog entries supply metadata and test results."
+}

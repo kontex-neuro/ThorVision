@@ -1,0 +1,54 @@
+{
+  "candidate": 15,
+  "date": "2026-11-26",
+  "runtimeArchiveSha256": "197a78da836a5ba51f19e750874d291fd2e1ac7bfa3ee9033131b48fc45dc7be",
+  "priorCandidateArchiveSha256": "0bed1b55be655b7d763bf6241817a3139a691c1c41e63950aff7e2dbe3e0e835",
+  "revision": "One-prompt install handoff. Runtime archive differs only in the portable skill guide and release metadata. Claude mod files are identical.",
+  "windowsX64": {
+    "node": "24.19.0",
+    "npm": "11.17.0",
+    "cleanInstallations": {
+      "Claude": {
+        "host": "Claude",
+        "mode": "clean",
+        "scope": "user",
+        "deviceProbe": false,
+        "runtimeSha256": "197a78da836a5ba51f19e750874d291fd2e1ac7bfa3ee9033131b48fc45dc7be",
+        "passes": 2,
+        "cachedPluginFiles": 18
+      },
+      "Codex": {
+        "host": "Codex",
+        "mode": "clean",
+        "scope": "both",
+        "deviceProbe": false,
+        "runtimeSha256": "197a78da836a5ba51f19e750874d291fd2e1ac7bfa3ee9033131b48fc45dc7be",
+        "passes": 2
+      }
+    },
+    "nativeModTests": {
+      "passed": 61,
+      "failed": 0
+    },
+    "browser": {
+      "platform": "Windows x64",
+      "widths": [
+        1320,
+        420
+      ],
+      "profiles": true,
+      "sharedPrompt": true,
+      "perCameraReview": true,
+      "cleanupProtection": true,
+      "previewLeases": true,
+      "contextualWarnings": true,
+      "troubleshootingEntryRemoved": true,
+      "device": "loopback fixture"
+    },
+    "actualHostDiscovery": "See the historical qualification bound to the prior archive."
+  },
+  "macos": {
+    "arm64": "pending native verification",
+    "x64": "pending native verification"
+  }
+}

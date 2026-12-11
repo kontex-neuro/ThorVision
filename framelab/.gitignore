@@ -1,0 +1,25 @@
+# Dependency installations and generated builds
+# (root dist/ holds packages written by build-package.py)
+**/node_modules/
+**/dist/
+**/.release-build/
+**/release-artifacts/
+agent-bridge/src/protocol/codex/
+**/__pycache__/
+*.py[cod]
+*.tsbuildinfo
+# Runtime state and credentials
+.env
+.env.*
+.npmrc
+.claude/
+.codex/
+.gemini/
+.impeccable/
+.thorvision/
+work/
+test-results/
+*.log
+# Local reference binaries/cache; publish reviewed artifacts through Releases
+baseline/
+packaging/offline-dependencies/

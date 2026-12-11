@@ -1,0 +1,56 @@
+{
+  "date": "2026-11-25",
+  "product": "ThorVision FrameLab Agent",
+  "version": "0.1.0",
+  "candidate": 4,
+  "status": "Installed for hardware testing",
+  "platform": "Windows x64",
+  "setupFile": "FrameLab-Agent-0.1.0-Setup-candidate4-final.zip",
+  "setupZipSha256": "db79c61bcc85a79cbb9244ae4af7a8348b8f8c492b804ccd022f18e3bc6c2935",
+  "runtimeArchiveSha256": "cb704142a0d048ac9de6e5871ebd83ddf29ef949c35d5f095c94bceeaab390a9",
+  "previousRuntimeSha256": "31eb5a0ab89e5eb15488cfcc4db4b0ce219410174c9888d706995aaf52fd29ab",
+  "previousInstallationRecord": "framelab-0.1.0-candidate3-installation.json",
+  "edition": "standard",
+  "projectInstallation": {
+    "codex": "user and experiment project",
+    "claude": "user-scoped native plugin and close skill, project startup skill"
+  },
+  "verification": {
+    "handoffFiles": 564,
+    "distributionFiles": 558,
+    "lockedDependencyEntries": 95,
+    "claudeNativeCacheFilesVerified": 19,
+    "codexFreshProcessTools": 14,
+    "claudeFreshProcessTools": 14,
+    "desktopCommandPicker": {
+      "host": "Claude Code Desktop on Windows",
+      "context": "Fresh trusted workspace before opening FrameLab",
+      "typed": "/close",
+      "visible": ["/close-framelab", "/framelab:close-framelab"],
+      "commandSent": false
+    },
+    "unrelatedConfigurationChanged": [],
+    "freshAndRepeatBothHosts": "passed",
+    "upgradeFromCandidate3AndRepeatBothHosts": "passed",
+    "bridgeTests": {
+      "passed": 212,
+      "skipped": 1,
+      "skippedReason": "POSIX file mode on Windows"
+    },
+    "packagedRuntimeTestsPassed": 20,
+    "nativeClaudePluginTestsPassed": 111,
+    "exporterTestsPassed": 16,
+    "installerTestsPassed": 27,
+    "simulatedExamples": {
+      "buttons": ["Track the animal", "Recognise behaviours", "Count zone entries"],
+      "browserClipboardChecks": 18,
+      "browserLayouts": ["two cameras", "focused camera", "narrow grid", "one selected camera", "empty grid", "zero detected cameras"],
+      "nativeComposer": "Appended example to existing draft for review and preserved the focused camera"
+    }
+  },
+  "pending": [
+    "Live Jetson and camera acceptance including H.265 startup and reconnect",
+    "macOS installation qualification"
+  ],
+  "publication": "Local candidate"
+}

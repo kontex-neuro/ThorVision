@@ -1,0 +1,43 @@
+{
+  "schema": "thorvision.framelab-user-installation/1",
+  "date": "2026-11-26",
+  "version": "0.1.0",
+  "candidate": 9,
+  "setupFile": "FrameLab-Agent-0.1.0-Setup-candidate9.zip",
+  "setupZipSha256": "3fd697a6fc1eaef43541605886cb8f952560c6a4116e766e6e28151bc288872b",
+  "runtimeArchiveSha256": "eaafa273f2af9341afeb87840302d06bbd4e82f3918b976fc0d8b258142d3af4",
+  "installation": {
+    "Claude": "user-scope native plugin and bare /framelab fallback",
+    "Codex": "user scope and configured workspace",
+    "oldRemovedFirst": true,
+    "backupsRetained": true,
+    "existingExperimentsPreserved": true,
+    "deviceConfigurationPreserved": true
+  },
+  "verification": {
+    "userInstalls": "Claude native mod and Codex",
+    "runtimeSha256": "eaafa273f2af9341afeb87840302d06bbd4e82f3918b976fc0d8b258142d3af4",
+    "oldEntriesAndSkillsRemovedBeforeInstall": true,
+    "otherCodexAndClaudeSettingsPreserved": true,
+    "onlyOneUserClaudeFrameLabPlugin": true,
+    "deviceUrlPreserved": true,
+    "oldStartupCloseSkillsAbsent": true
+  },
+  "freshDesktopDiscovery": {
+    "engine": "Desktop2.1.330",
+    "userPluginDiscovery": true,
+    "commands": [
+      "framelab"
+    ],
+    "framelabMcpConnected": true,
+    "modelCalls": 0
+  },
+  "deviceConnectivity": "Not rechecked during local user installation; previous exact device archive qualification remains separate",
+  "next": "Restart existing Claude Code and Codex sessions to load the new runtime",
+  "separatePublisherSkill": {
+    "name": "thorvision-framelab-setup-kit",
+    "scope": "Codex user",
+    "files": 13,
+    "recipientNeedsThisSkill": false
+  }
+}

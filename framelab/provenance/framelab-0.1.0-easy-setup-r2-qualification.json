@@ -1,0 +1,19 @@
+{
+  "schema": "thorvision.framelab-setup-qualification/1",
+  "date": "2026-12-07",
+  "setupArchive": "FrameLab-Agent-0.1.0-easy-setup-r2.zip",
+  "setupArchiveSha256": "2ff8c4ee96005ca6502675c71f667cb944482429812956391223dc9656666589",
+  "runtimeArchiveSha256": "73b8fdf63d8de4e29c4fa737d9cbb602f60ea35c1c9910f8461c3c346f9723b3",
+  "previousSetupArchiveSha256": "3baf655675a903c60dc642bf00e2840b598edd4a3c9b04429ce07d29ad30f6ce",
+  "legacySetupArchiveSha256": "bb4437eb5053aae7f4e293786993216436e1220f5af890ea69134971e809deb3",
+  "windowsX64": {
+    "baseline": "Reproduced the exact Codex ownership error after installing from the archived candidate 15. Reproduced stale Codex error text after selecting Claude Code.",
+    "upgrade": "The corrected setup migrated the existing Codex user registration, retained its configured connection and unrelated settings, and cleared stale errors on host changes. Claude Code installed after disabling the old plugin and leaving its installed record in place.",
+    "fresh": "The extracted Windows launcher passed all four host and scope combinations. Both CLIs discovered FrameLab in disposable profiles, and the runtime listed 15 MCP tools in each case."
+  },
+  "macosArm64": {
+    "upgrade": "The candidate 15 Codex user registration migrated and repeated successfully with its existing connection and unrelated settings preserved. Standalone Claude Code installed via the packaged installer."
+  },
+  "device": "Not contacted",
+  "providerLogin": "Not exercised"
+}

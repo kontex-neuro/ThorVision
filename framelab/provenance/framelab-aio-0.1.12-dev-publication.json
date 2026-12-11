@@ -1,0 +1,43 @@
+{
+  "version": "0.1.12",
+  "channel": "dev",
+  "tag": "dev-aio-v0.1.12",
+  "source_commit": "53462324f8a06d52857cec33107aed794a8d15c6",
+  "publication_run": "https://github.com/kontex-neuro/videoserver/actions/runs/45779152186",
+  "native_verification_run": "https://github.com/kontex-neuro/videoserver/actions/runs/45777421537",
+  "roles": {
+    "application": {
+      "name": "ThorVisionServer-0.1.12-aio-aio-jetson-orin-nx-l4t36.4.3-aarch64-cp310-linux-arm64.tar.xz",
+      "sha256": "c1ed26360c1f13ec63098046775fe0836a006fd07a0cc8275a6447d01ce69095",
+      "metadata_sha256": "552ae4861a0fbc25bba042d016b1ff98fe846682f885f5bc090acd0e97af6aaf",
+      "components": {
+        "framelab_runtime": "0.1.12",
+        "framelab_sdk": "0.1.0",
+        "videoserver": "0.1.12"
+      }
+    },
+    "updater-migration": {
+      "name": "updater-migration.tar.xz",
+      "sha256": "64942063f94db2a81d3c3e7d46a9f15257f17a4fde38f7b3993b4a0118cfe6e7",
+      "metadata_sha256": "c89bdb8c62dfa13220cd7f69b9e873dc877d537b66dc8fca65fc0b03d8c095f3",
+      "components": {
+        "updater": "1.2.2"
+      }
+    }
+  },
+  "completion_url": "https://dl-thorvision-firmware.kontex.io/dev/v0.1.12/_publications/74391b5388035cf16f3bfd61c96eaf545d08779590123d8339fc2556d76296d0.json",
+  "legacy_catalog_preserved": true,
+  "old_device_entries_preserved": true,
+  "device_updater": "1.2.2",
+  "device_application": "0.1.11",
+  "device_application_updated_by_agent": false,
+  "cloud_deprecation_performed": false,
+  "existing_project_dev_release_notes_preserved": true,
+  "updater_source_commit": "62ceb5402d6a5d25c766a1aa7c9521265eef1f8a",
+  "updater_tests": 175,
+  "focused_ownership_tests": 31,
+  "runtime_resume_tests": 18,
+  "capacity_config_tests": 8,
+  "policy_fixtures": 56,
+  "live_one_time_updater_recovery": "passed; application, FrameLab, SPI PIDs and saved analysis state preserved"
+}

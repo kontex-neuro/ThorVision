@@ -1,0 +1,55 @@
+{
+  "date": "2026-11-25",
+  "product": "ThorVision FrameLab Agent",
+  "version": "0.1.0",
+  "candidate": 3,
+  "status": "Installed for hardware testing",
+  "platform": "Windows x64",
+  "setupFile": "FrameLab-Agent-0.1.0-Setup-candidate3-final.zip",
+  "setupZipSha256": "e2043ed1c7f61a1911341eefde1d53a2a9a0da91330fa7bbb88ec9e65abf310f",
+  "runtimeArchiveSha256": "31eb5a0ab89e5eb15488cfcc4db4b0ce219410174c9888d706995aaf52fd29ab",
+  "previousRuntimeSha256": "1c7d1bcce42a5206cdf946f26fe6ef05a6a4a5c9883fe17c03ccc6a066198dd4",
+  "edition": "standard",
+  "projectInstallation": {
+    "codex": "user and experiment project",
+    "claude": "user-scoped native plugin and project startup skill"
+  },
+  "verification": {
+    "handoffFiles": 560,
+    "dependenciesCheckedPerHost": 95,
+    "portableSkillFilesVerified": 10,
+    "claudeNativeCacheFilesVerified": 18,
+    "codexFreshProcessTools": 14,
+    "claudeFreshProcessTools": 14,
+    "claudeCommandsInFreshProcess": [
+      "start-framelab",
+      "framelab:digital-io",
+      "framelab:start",
+      "framelab",
+      "close-framelab"
+    ],
+    "unrelatedConfigurationChanged": [],
+    "freshAndRepeatBothHosts": "passed",
+    "upgradeFromCandidate2AndRepeatBothHosts": "passed",
+    "bridgeTests": {
+      "passed": 205,
+      "skipped": 1,
+      "skippedReason": "POSIX file mode on Windows"
+    },
+    "packagedRuntimeTestsPassed": 20,
+    "nativeClaudePluginTestsPassed": 103,
+    "exporterTestsPassed": 16,
+    "simulatedAcceptance": [
+      "Two visible streams, per-panel ceiling, portrait and landscape frames",
+      "Focus expiry after 15 seconds and reconnect on return",
+      "Safe explicit idle startup, per-camera format restart and recording lock",
+      "Single-camera authoring camera switch and page-close release",
+      "Independent viewer assignments and shared upstream for the same camera"
+    ]
+  },
+  "pending": [
+    "Live Jetson and camera acceptance including H.265 startup and reconnect",
+    "macOS installation qualification"
+  ],
+  "publication": "Local candidate"
+}

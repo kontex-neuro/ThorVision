@@ -1,0 +1,38 @@
+{
+  "date": "2026-11-25",
+  "product": "ThorVision FrameLab Agent",
+  "version": "0.1.0",
+  "candidate": 8,
+  "status": "Installed for local testing",
+  "platform": "Windows x64",
+  "setupFile": "FrameLab-Agent-0.1.0-Setup-candidate8.zip",
+  "setupZipSha256": "d8f920e9d938109c37f0667c9cfe6a98aff853e26bc5fa1665907e62938a6fb6",
+  "runtimeArchiveSha256": "d5f855d49ff24e0a5a84991bb56514b8d4a370b5d3b4aa80cd198b448597011e",
+  "previousInstallationRecord": "framelab-0.1.0-candidate7-installation.json",
+  "change": "Each native preview tile provides Analyse this camera. This selects the exact tile as the analysis target through the existing camera route and opens the native analysis controls. Single camera tools uses a sole or focused preview, otherwise it presents an explicit chooser. Agent guidance explains preview and authoring selection.",
+  "installation": {
+    "Claude": "User scope",
+    "Codex": "User and configured experiment workspace",
+    "deviceConfigurationsPreserved": true,
+    "liveDeviceChecks": false,
+    "isolatedClaudeUpgradeFromCandidate7AndRepeat": "passed with byte-stable receipts",
+    "unrelatedSettingsSnapshot": "Claude settings, other MCP registrations and Codex project settings matched. The Codex user service_tier setting differed between the two snapshots. The installer had no new Codex-user configuration write because its runtime path was unchanged."
+  },
+  "verification": {
+    "handoffFileHashes": 569,
+    "distributionFileHashes": 563,
+    "installedNativePluginFiles": 17,
+    "runtimeAndOfflineCacheMatchCandidate7": true,
+    "installedDesktopPluginTestsPassed": 62,
+    "strictPluginValidation": "passed",
+    "exporterAndCollectorTestsPassed": 18,
+    "regressions": [
+      "Selecting the second preview sets that exact camera for the following authoring request",
+      "Selecting an authoring target makes no capture start, format change or analysis activation request",
+      "Two previews and no analysis target present a chooser without silently choosing a camera"
+    ],
+    "freshDesktopEngine": {"commands": ["framelab"], "connectedFrameLabTools": 14}
+  },
+  "pending": ["User acceptance with real cameras", "Native macOS qualification"],
+  "publication": "Local development candidate"
+}

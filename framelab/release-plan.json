@@ -1,0 +1,54 @@
+{
+  "schema": "thorvision.framelab-release-plan/1",
+  "product": "ThorVision FrameLab Agent",
+  "version": "0.1.2",
+  "status": "development-candidate-not-qualified-or-published",
+  "runtimePackage": "@kontex/thorvision-framelab",
+  "developmentPackage": "thorvision-framelab-bridge",
+  "claudePlugin": "framelab",
+  "portableSkill": "thorvision-framelab",
+  "agentGuide": "framelab:authoring-guide",
+  "mcpServer": "framelab",
+  "runtimeArtifact": "kontex-thorvision-framelab-0.1.2.tgz",
+  "setupArtifact": "FrameLab-Agent-0.1.2-Setup.zip",
+  "currentPcDevelopmentBuild": {
+    "name": "easy-setup-r2",
+    "date": "2026-12-07",
+    "status": "verified-local-candidate",
+    "source": "agent-bridge",
+    "setupArchive": "agent-bridge/release-artifacts/FrameLab-Agent-0.1.0-easy-setup-r2.zip",
+    "setupArchiveSha256": "2ff8c4ee96005ca6502675c71f667cb944482429812956391223dc9656666589",
+    "runtimeArchive": "agent-bridge/release-artifacts/deploy-kit-0.1.0-73b8fdf63d8d/kontex-thorvision-framelab-0.1.0.tgz",
+    "runtimeArchiveSha256": "73b8fdf63d8de4e29c4fa737d9cbb602f60ea35c1c9910f8461c3c346f9723b3",
+    "qualificationRecord": "provenance/framelab-0.1.0-easy-setup-r2-qualification.json"
+  },
+  "artifactStatus": "Candidate 17 has a bundled camera device default and one-line installation prompt. Isolated installs passed on Windows.",
+  "candidateSetupArtifact": "FrameLab-Agent-0.1.0-candidate17.zip",
+  "runtimeArchiveSha256": "197a78da836a5ba51f19e750874d291fd2e1ac7bfa3ee9033131b48fc45dc7be",
+  "candidateInstallationRecord": "provenance/framelab-0.1.0-candidate16-qualification.json",
+  "baselineRuntimeVersion": "0.2.7-experimental.1",
+  "qualification": {
+    "windowsX64": "Clean and repeat Claude and Codex installation passed on Windows x64 with the bundled device default.",
+    "macosArm64": "Candidate 16 Apple silicon upgrade and device verification are recorded in the historical report. Candidate 17 has no native macOS result.",
+    "macosX64": "Native validation pending"
+  },
+  "candidateQualificationRecord": "provenance/framelab-0.1.0-candidate17-qualification.json",
+  "recipientHandoffArtifact": "FrameLab-Agent-0.1.0-candidate17.zip",
+  "recipientHandoffSha256": "39d7b24ebc0d9058d4266fec98b80f1abfd3da8cd03311bc5a86d090451f2670",
+  "developerSkill": "thorvision-framelab-setup-kit",
+  "pairedDeviceRelease": {
+    "version": "0.1.12",
+    "channel": "dev",
+    "tag": "dev-aio-v0.1.12",
+    "sourceCommit": "53462324f8a06d52857cec33107aed794a8d15c6",
+    "minimumUpdater": "1.2.2",
+    "workflow": "https://github.com/kontex-neuro/videoserver/actions/runs/45779152186",
+    "publicationRecord": "provenance/framelab-aio-0.1.12-dev-publication.json"
+  },
+  "installedCandidates": {
+    "codex": 15,
+    "claude": 15,
+    "claudeMacOSArm64": 16
+  },
+  "installedCandidateRuntimeArchiveSha256": "0bed1b55be655b7d763bf6241817a3139a691c1c41e63950aff7e2dbe3e0e835"
+}

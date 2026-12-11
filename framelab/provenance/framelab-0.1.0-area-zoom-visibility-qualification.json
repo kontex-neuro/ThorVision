@@ -1,0 +1,90 @@
+{
+  "runtimeArchiveSha256": "73b8fdf63d8de4e29c4fa737d9cbb602f60ea35c1c9910f8461c3c346f9723b3",
+  "windowsInstall": true,
+  "windowsRepeatInstall": true,
+  "windowsNode": "v24.19.0",
+  "nativeMacArmInstall": true,
+  "nativeMacArmRepeatInstall": true,
+  "macOS": "26.4",
+  "macNode": "v22.22.2",
+  "regionBrowser": true,
+  "templatesBrowser": true,
+  "regionCases": [
+    "Live camera with no saved area and an unsaved drawing had no zoom button. Saving showed Zoom to area and zooming showed Full frame. Frame loss removed it even while the saved area and camera remained",
+    "Desktop fitted only the selected off-center rectangle and left every pixel of the other camera unchanged",
+    "The cropped image advanced through two new camera images; its source coordinates and scale stayed fixed",
+    "Focus enlarged the same crop; visiting the other camera and returning retained the zoom only on its original camera",
+    "The editor opened on the complete 640×360 preview while zoomed. Redrawing switched to the new crop; clearing it removed the zoom button and restored the full image",
+    "At 360px the touch control zoomed and restored the full frame without horizontal scrolling or a change in the crop aspect ratio",
+    "Changing the source aspect and unplugging the camera reset zoom. Restoring the format made zoom available again without reactivating it",
+    "An empty camera defaults to Rectangle. Both icon-only buttons have distinct accessible names and mutually exclusive pressed state",
+    "Identical drags saved a wide rectangle and a true square; switching the tool before Save preserved the draft and made no write",
+    "Legacy circles and polygons remained visible and unchanged on open, toggle and Cancel. A reverse drag explicitly replaced the polygon",
+    "A bridge restart restored each same-name camera’s own area, matching selected tool and exact prompt geometry",
+    "Both icons supported keyboard selection. Switching before Enter preserved the in-progress gesture; the same arrow motion saved 110×40 and 110×110 source pixels",
+    "At 360px both icon controls and the enabled Save action fit on screen. Touch gestures produced independent rectangles and squares without horizontal overflow"
+  ],
+  "templateCases": [
+    "Saving stored only the named raw draft; copying a different draft created no package or version prompt",
+    "Restart restored the template; switching two same-name cameras kept the draft and resolved only the chosen region at copy time",
+    "MCP write_project and prepare_extension sealed the submitted prompt into the uploaded package and listed it under its exact digest",
+    "Editing a draft and canceling Save as left the template intact; explicit Update committed the changed wording",
+    "History matched every submitted character after template edits. Reuse preserved typed additions and re-bound to the new camera; the legacy version had no attributed text",
+    "At 360 CSS pixels the template selector, full-width copy action and submitted prompt fit without horizontal scrolling",
+    "Both same-name cameras with no saved regions had an explicit preview and stable ID in the 360px button and copied header, with no clipped label, horizontal scroll or template edits",
+    "A concurrent template update returned a conflict, preserved the other saved change and retained the phone’s unsaved draft"
+  ],
+  "versionProvenance": true,
+  "productionPackageStore": {
+    "aioVersion": "0.1.17",
+    "sourceCommit": "2602e35e0edb5d7b4c082f0321c4114c0dbd721b",
+    "packageDigest": "a67e3e5579e52504b55a6f7e241cff6d1de46d728158b9bb4cfd0b18e4911f5e",
+    "validatedArchive": true,
+    "unchangedAfterReopen": true,
+    "repeatUploadSameDigest": true
+  },
+  "bridge": {
+    "passed": 243,
+    "failed": 0,
+    "skipped": 1
+  },
+  "native": {
+    "passed": 67,
+    "failed": 0
+  },
+  "standalone": {
+    "passed": 19,
+    "failed": 0,
+    "skipped": 0
+  },
+  "upgrade": {
+    "phase": "verify",
+    "digestPrefix": "73b8fdf63d8de4e2",
+    "areas": 3,
+    "templates": 1,
+    "settingsPreserved": true
+  },
+  "liveCheck": {
+    "product": "aio",
+    "build": "0.1.17",
+    "captureUnchanged": true,
+    "activeAssignmentsUnchanged": true,
+    "deviceWrites": 0,
+    "testedUsingInstalledBridge": true,
+    "cameraDimensions": [
+      1280,
+      720
+    ],
+    "zoomVerified": true,
+    "zoomedFrameAdvanced": true,
+    "fullFrameEditor": true,
+    "areaWritesDuringZoom": 0,
+    "cropAspectRatio": 3.9384615384615387,
+    "toggleAbsentWithoutSavedArea": true
+  },
+  "windowsSkip": "POSIX file permissions",
+  "limits": [
+    "Intel macOS installation untested",
+    "The live camera test exercised advancing cropped video, return to full frame, and full-frame area editing."
+  ]
+}

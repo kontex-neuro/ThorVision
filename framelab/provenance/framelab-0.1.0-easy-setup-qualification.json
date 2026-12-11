@@ -1,0 +1,23 @@
+{
+  "schema": "thorvision.framelab-setup-qualification/1",
+  "date": "2026-12-07",
+  "setupArchive": "FrameLab-Agent-0.1.0-easy-setup.zip",
+  "setupArchiveSha256": "3baf655675a903c60dc642bf00e2840b598edd4a3c9b04429ce07d29ad30f6ce",
+  "runtimeArchiveSha256": "73b8fdf63d8de4e29c4fa737d9cbb602f60ea35c1c9910f8461c3c346f9723b3",
+  "claudeIntegration": "standalone",
+  "windowsX64": {
+    "node": "24.19.0",
+    "launcher": "Executed FrameLab Setup.cmd from an extracted copy of the exact archive.",
+    "result": "Codex and Claude Code both passed local install in project and user scope. Chromium exercised all four setup choices. Each installed runtime listed 15 MCP tools. Both host CLIs discovered FrameLab in their disposable profiles."
+  },
+  "macosArm64": {
+    "os": "macOS 26.4",
+    "node": "22.22.2",
+    "launcher": "Executed the extracted FrameLab Setup.command and exercised the local setup endpoint.",
+    "result": "Codex and Claude Code both passed local install in project and user scope. Desktop browser launch and host discovery were outside this check."
+  },
+  "macosX64": "Not tested",
+  "device": "Not contacted",
+  "providerLogin": "Not exercised",
+  "runtimePreviouslyQualifiedBy": "framelab-0.1.0-area-zoom-visibility-qualification.json"
+}

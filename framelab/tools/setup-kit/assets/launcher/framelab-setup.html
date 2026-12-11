@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FrameLab Setup</title>
+  <style nonce="SETUP_SCRIPT_NONCE">
+    :root { color-scheme:light; --ink:#1d2322; --muted:#55605c; --line:#d2d8d3; --green:#175848; --paper:#fff; }
+    * { box-sizing:border-box }
+    [hidden] { display:none!important }
+    body { margin:0; background:#f2f3ef; color:var(--ink); font:16px/1.48 Inter,"Segoe UI",system-ui,sans-serif }
+    header { background:#202725; color:#fbfcfa; border-bottom:3px solid #b39b65 }
+    .head { max-width:960px; margin:auto; padding:19px 30px; display:flex; align-items:center; gap:16px }
+    .brand { font-weight:750; letter-spacing:.13em; color:#d1bb8d; font-size:15px }
+    .product { padding-left:16px; border-left:1px solid #646b66; font-weight:650 }
+    main { max-width:960px; margin:clamp(30px,7vh,78px) auto; padding:0 30px }
+    h1 { font-size:clamp(32px,5vw,46px); margin:0; line-height:1.12; letter-spacing:-.04em }
+    .intro { margin:9px 0 28px; color:var(--muted) }
+    .layout { display:grid; grid-template-columns:minmax(0,1.6fr) minmax(240px,1fr); align-items:start; border:1px solid var(--line); border-radius:12px; overflow:hidden; background:var(--paper) }
+    form,aside,.message { padding:26px }
+    .label,legend,label[for=workspace] { display:block; font-weight:650; margin-bottom:7px }
+    fieldset { padding:0; margin:22px 0 0; border:0 }
+    fieldset legend { padding:0 }
+    select,input[type=text] { width:100%; min-height:44px; font:inherit; color:inherit; padding:8px 11px; background:var(--paper); border:1px solid #8c9791; border-radius:6px }
+    .scope { display:grid; grid-template-columns:1fr 1fr; gap:8px }
+    .scope label { position:relative; display:flex; gap:8px; align-items:center; min-height:44px; padding:9px 10px; border:1px solid var(--line); border-radius:6px; cursor:pointer }
+    .scope label:has(:checked) { border-color:var(--green); background:#edf5ef }
+    input[type=radio] { accent-color:var(--green); margin:0 }
+    .path { margin-top:20px }
+    .folder { display:flex; align-items:stretch; gap:8px }
+    .folder input { min-width:0 }
+    button { font:inherit; font-weight:600; border:1px solid #85918a; padding:9px 15px; min-height:44px; border-radius:6px; background:var(--paper); color:var(--ink); cursor:pointer }
+    button:hover:enabled { background:#edf2ed }
+    button:disabled { opacity:.5; cursor:default }
+    :focus-visible { outline:3px solid #357ec7; outline-offset:3px }
+    aside { background:#f6f7f3; align-self:stretch; border-left:1px solid var(--line); min-width:0 }
+    h2 { margin:0 0 14px; font-size:19px; letter-spacing:-.025em }
+    dl { margin:0 0 22px }
+    dt { margin:13px 0 1px; color:var(--muted); font-size:13px }
+    dd { margin:0; overflow-wrap:anywhere; font-weight:550 }
+    .actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-top:16px }
+    .primary { color:#fff; background:var(--green); border-color:var(--green) }
+    .primary:hover:enabled { background:#0f483a }
+    .plain { border-color:transparent; background:transparent }
+    .message { border:1px solid var(--line); border-radius:12px; background:#fff; overflow-wrap:anywhere }
+    .message p { margin:0 }
+    .feedback { margin-top:14px; color:#993726; white-space:pre-wrap; overflow-wrap:anywhere }
+    #status { margin-top:0 }
+    .changes { margin:0 0 18px; padding:14px; border:1px solid #d9c9a3; border-radius:8px; background:#fffaf0 }
+    .changes p { margin:0 }
+    .changes .label { margin-bottom:4px }
+    .changes ul { list-style:none; margin:8px 0 0; padding:0 }
+    .changes li + li { margin-top:6px }
+    .changes li label { display:flex; gap:8px; align-items:flex-start; cursor:pointer; overflow-wrap:anywhere }
+    .changes input[type=checkbox] { accent-color:var(--green); margin-top:4px; flex:none }
+    .hint { margin:8px 0 0; color:var(--muted); font-size:13px }
+    #approve-part:not([hidden]) + #kept-part { margin-top:14px; padding-top:12px; border-top:1px solid #e6dcc3 }
+    .changes .kept li { color:var(--muted); font-size:13px; overflow-wrap:anywhere }
+    @media(max-width:650px) { main { margin:29px auto; padding:0 16px } .head { padding:15px 18px } .layout { grid-template-columns:1fr } form,aside,.message { padding:19px } aside { border-left:0; border-top:1px solid var(--line) } .intro { margin-bottom:20px } }
+    @media(max-width:370px) { .scope { grid-template-columns:1fr } .folder { flex-wrap:wrap } }
+  </style>
+</head>
+<body>
+  <header><div class="head"><span class="brand">KONTEX</span><span class="product">FrameLab</span></div></header>
+  <main>
+    <h1>FrameLab Setup</h1>
+    <p class="intro">Choose where your coding agent can use FrameLab.</p>
+    <div id="layout" class="layout" hidden>
+      <form id="choices">
+        <label class="label" for="host">Coding agent</label>
+        <select id="host" required><option value="">Choose your agent</option></select>
+        <fieldset>
+          <legend>Install for</legend>
+          <div class="scope">
+            <label><input type="radio" name="scope" id="scope-project" value="project" checked> This project</label>
+            <label><input type="radio" name="scope" id="scope-user" value="user"> My user account</label>
+          </div>
+        </fieldset>
+        <div id="project-path" class="path">
+          <label for="workspace">Project folder</label>
+          <div class="folder">
+            <input id="workspace" type="text" autocomplete="off" spellcheck="false" placeholder="Full path to your project" required>
+            <button id="browse" type="button">Browse…</button>
+          </div>
+        </div>
+      </form>
+      <aside aria-labelledby="summary-heading">
+        <h2 id="summary-heading">Review installation</h2>
+        <dl><dt>Agent</dt><dd id="summary-host"></dd><dt>Available in</dt><dd id="summary-target"></dd></dl>
+        <p id="reviewing" class="hint" hidden>Checking agent settings…</p>
+        <div id="changes-box" class="changes" hidden>
+          <div id="approve-part">
+            <p class="label">Approve these changes</p>
+            <p class="hint">FrameLab now runs as a standalone MCP, so the old FrameLab plugin must be off. Setup backs up each file before it changes or removes it; other settings stay as they are.</p>
+            <ul id="changes"></ul>
+          </div>
+          <div id="kept-part" hidden>
+            <p class="label">Left in place</p>
+            <ul id="kept" class="kept"></ul>
+          </div>
+        </div>
+        <div class="actions">
+          <button id="install" class="primary" type="submit" form="choices" disabled>Install</button>
+          <button id="cancel" class="plain" type="button">Cancel</button>
+        </div>
+        <p id="error" class="feedback" role="alert" hidden></p>
+      </aside>
+    </div>
+    <section id="result" class="message" aria-live="polite">
+      <h2 id="status">Opening setup…</h2>
+      <p id="next"></p>
+      <div class="actions" id="finish-row" hidden><button type="button" id="finish">Finish</button></div>
+    </section>
+  </main>
+  <script nonce="SETUP_SCRIPT_NONCE">
+    'use strict';
+    const byId = id => document.getElementById(id);
+    const token = location.hash.slice(1) || sessionStorage.getItem('framelab-setup');
+    if (location.hash) {
+      sessionStorage.setItem('framelab-setup',token);
+      history.replaceState(null,'',location.pathname);
+    }
+    let platform = '', hosts = [], busy = false, chooserOpen = false, loading = true;
+    // The reviewed choice, the changes it needs approved, and the failure that belongs to it.
+    let reviewKey = '', reviewing = false, reviewTimer, reviewRun = 0, failure = null;
+    async function api(route,body) {
+      const headers = {Authorization:'Bearer ' + token};
+      const options = {headers};
+      if (body !== undefined) {
+        headers['Content-Type'] = 'application/json';
+        options.method = 'POST';
+        options.body = JSON.stringify(body);
+      }
+      const response = await fetch('/api/' + route, options);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Setup could not complete this action.');
+      return data;
+    }
+    function errorMessage(message) {
+      byId('error').textContent = message;
+      byId('error').hidden = !message;
+    }
+    function setResult(title,next,finish = false) {
+      byId('layout').hidden = true;
+      byId('result').hidden = false;
+      byId('status').textContent = title;
+      byId('next').textContent = next;
+      byId('finish-row').hidden = !finish;
+    }
+    function selection() {
+      const body = {agent:byId('host').value,scope:byId('scope-project').checked ? 'project' : 'user'};
+      if (body.scope === 'project') body.workspace = byId('workspace').value;
+      return body;
+    }
+    const sameChoice = (a,b) => !!a && !!b && a.agent === b.agent && a.scope === b.scope && (a.scope === 'user' || a.workspace === b.workspace);
+    function showChanges(changes, kept = []) {
+      const list = byId('changes');
+      list.replaceChildren(...changes.map(change => {
+        const item = document.createElement('li');
+        const label = document.createElement('label');
+        const box = document.createElement('input');
+        box.type = 'checkbox';
+        box.dataset.key = change.key;
+        label.append(box,' ' + change.label);
+        item.append(label);
+        return item;
+      }));
+      // Copies setup will not touch (edited, or still used by the old plugin) are shown, not offered.
+      byId('kept').replaceChildren(...kept.map(text => {
+        const item = document.createElement('li');
+        item.textContent = text;
+        return item;
+      }));
+      byId('approve-part').hidden = !changes.length;
+      byId('kept-part').hidden = !kept.length;
+      byId('changes-box').hidden = !changes.length && !kept.length;
+    }
+    function approved() { return [...byId('changes').querySelectorAll('input:checked')].map(box => box.dataset.key); }
+    // Review whenever the choice changes; Install waits until the review for this exact choice returns.
+    function scheduleReview(force = false) {
+      const choice = selection();
+      const ready = choice.agent && (choice.scope === 'user' || isAbsolutePath(choice.workspace));
+      const key = ready ? JSON.stringify(choice) : '';
+      if (!force && key === reviewKey) return;
+      reviewKey = key;
+      clearTimeout(reviewTimer);
+      const run = ++reviewRun;
+      showChanges([]);
+      reviewing = !!key;
+      byId('reviewing').hidden = !key;
+      if (!key) return;
+      reviewTimer = setTimeout(async () => {
+        try {
+          const result = await api('review',choice);
+          if (run !== reviewRun) return;
+          showChanges(result.changes, result.kept || []);
+          if (result.error && !failure) errorMessage(result.error);
+        } catch (error) { if (run === reviewRun) errorMessage(error.message); }
+        finally {
+          if (run === reviewRun) { reviewing = false; byId('reviewing').hidden = true; update(); }
+        }
+      },250);
+    }
+    const isAbsolutePath = folder => platform === 'win32' ? /^(?:[a-z]:[\\/]|[\\/]{2}[^\\/])/i.test(folder) : folder.startsWith('/');
+    function update() {
+      const host = hosts.find(item => item.id === byId('host').value);
+      const project = byId('scope-project').checked;
+      const folder = byId('workspace').value;
+      const absolute = isAbsolutePath(folder);
+      byId('project-path').hidden = !project;
+      byId('workspace').required = project;
+      byId('summary-host').textContent = host?.name || 'Choose your agent';
+      byId('summary-target').textContent = project ? (folder || 'Choose a project folder') : 'Projects opened under your user account';
+      byId('install').disabled = busy || chooserOpen || reviewing || !host || (project && !absolute);
+      if (!loading) scheduleReview();
+    }
+    function choicesChanged() {
+      // An error belongs to the choice that produced it; another agent, scope or folder starts clean.
+      if (!sameChoice(failure,selection())) {
+        failure = null;
+        errorMessage('');
+        byId('install').textContent = 'Install';
+      }
+      update();
+    }
+    function render(state) {
+      busy = state.phase === 'installing';
+      const selected = state.selection;
+      if (loading && selected) {
+        byId('host').value = selected.agent;
+        byId('scope-' + selected.scope).checked = true;
+        byId('workspace').value = selected.workspace || '';
+      }
+      loading = false;
+      update();
+      if (busy) {
+        setResult('Installing FrameLab…','Keep this window open while the installer configures your agent.');
+        setTimeout(check,650);
+      } else if (state.phase === 'done') {
+        const agent = hosts.find(item => item.id === selected.agent).name;
+        const where = selected.scope === 'project' ? ' in ' + selected.workspace : ' in a project of your choice';
+        setResult('FrameLab installed','Start a fresh ' + agent + ' session' + where + ' and ask it to open FrameLab.', true);
+      } else {
+        byId('result').hidden = true;
+        byId('layout').hidden = false;
+        const failed = state.phase === 'failed' && sameChoice(selected,selection());
+        const agent = failed && hosts.find(item => item.id === selected.agent).name;
+        failure = failed ? selected : null;
+        errorMessage(failed ? 'Installation stopped for ' + agent + '.\n' + state.error : '');
+        byId('install').textContent = failed ? 'Try again' : 'Install';
+        // Settings may have changed during the attempt; list what still needs approval.
+        if (failed) scheduleReview(true);
+      }
+    }
+    function disconnected(error) {
+      setResult('Setup unavailable',error.message === 'Failed to fetch'
+        ? 'Reopen FrameLab Setup to reconnect.' : error.message);
+    }
+    async function check() {
+      try {
+        const state = await api('state');
+        if (loading) {
+          hosts = state.hosts;
+          platform = state.platform;
+          for (const host of hosts) {
+            const option = document.createElement('option');
+            option.value = host.id;
+            option.textContent = host.name + (host.detected ? ' · Detected' : '');
+            byId('host').append(option);
+          }
+          byId('host').value = hosts.find(item => item.detected)?.id || '';
+        }
+        render(state);
+      } catch (error) { disconnected(error); }
+    }
+    byId('choices').addEventListener('input',choicesChanged);
+    byId('changes').addEventListener('change',() => { if (failure) { failure = null; errorMessage(''); byId('install').textContent = 'Install'; } });
+    byId('choices').addEventListener('submit', async event => {
+      event.preventDefault();
+      if (byId('install').disabled) return;
+      const body = {...selection(),approve:approved()};
+      busy = true;
+      update();
+      try { render(await api('install',body)); }
+      catch (error) { busy = false; update(); errorMessage(error.message); }
+    });
+    byId('browse').addEventListener('click',async () => {
+      chooserOpen = true;
+      byId('browse').disabled = true;
+      byId('cancel').disabled = true;
+      update();
+      try {
+        const choice = await api('folder',{});
+        if (choice.workspace && choice.workspace !== byId('workspace').value) {
+          byId('workspace').value = choice.workspace;
+          choicesChanged();
+        }
+      } catch (error) { errorMessage(error.message); }
+      finally { chooserOpen = false; byId('browse').disabled = false; byId('cancel').disabled = false; update(); }
+    });
+    async function closeSetup(complete) {
+      try {
+        await api('close',{});
+        sessionStorage.removeItem('framelab-setup');
+        setResult(complete ? 'Setup complete' : 'Setup cancelled','You can close this tab.');
+      } catch (error) { disconnected(error); }
+    }
+    byId('cancel').onclick = () => closeSetup(false);
+    byId('finish').onclick = () => closeSetup(true);
+    check();
+  </script>
+</body>
+</html>

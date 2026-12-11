@@ -1,0 +1,72 @@
+{
+  "date": "2026-11-25",
+  "product": "ThorVision FrameLab Agent",
+  "version": "0.1.0",
+  "candidate": 6,
+  "status": "Installed for local testing",
+  "platform": "Windows x64",
+  "edition": "standard",
+  "setupFile": "FrameLab-Agent-0.1.0-Setup-candidate6.zip",
+  "setupZipSha256": "0356bbea57cd0f0a026226d20929bb9aa9d1f2eec5ec8b33ff0edf033d5cc14e",
+  "runtimeArchiveSha256": "2a062e28f8ed90c2c0fcf68dc6c127c3cb0f441e22a022c81150b68df30c826b",
+  "previousInstallationRecord": "framelab-0.1.0-candidate5-installation.json",
+  "installation": {
+    "Claude": "User-scoped native plugin and /framelab command",
+    "Codex": "User and configured experiment project",
+    "deviceAddresses": "Existing host receipts reused",
+    "deviceProbe": false
+  },
+  "verification": {
+    "handoffFileHashesVerified": 558,
+    "distributionFileHashesVerified": 552,
+    "installedClaudePluginFilesVerified": 13,
+    "offlineDependenciesMatchedCandidate5": true,
+    "freshInstallAndUpgradeFromCandidate5AndRepeat": ["Claude", "Codex"],
+    "repeatInstallationReceiptsByteStable": true,
+    "claudeAliasMigration": "Candidate 5 to 6 upgrade, repeat and restore passed for sole-owner and shared-owner fixtures. Installer regressions cover edited aliases.",
+    "unrelatedConfigurationChanged": [],
+    "codexFreshProcessTools": 14,
+    "claudeDesktopCommandInventory": {
+      "host": "Desktop bundled Claude Code 2.1.330",
+      "probe": "Fresh process in the configured experiment workspace",
+      "commands": ["framelab"],
+      "connectedFrameLabTools": 14
+    },
+    "nativeLauncher": {
+      "paneTitle": "ThorVision FrameLab",
+      "linkText": "Open camera workspace",
+      "windowsDesktop": "In a fresh trusted project chat the physical Desktop picker showed only framelab both before and after first use. The first invocation opened the right-hand native pane and displayed the workspace hyperlink, confirmed on screen and in the accessibility tree. The link was left unopened for live testing.",
+      "engineFixture": "The session link rendered using the packaged plugin. Reopen and recovery after a simulated failure passed.",
+      "launcherToolCalls": ["open_control_panel"],
+      "modelOrCameraRequestsInFixture": 0
+    },
+    "tests": {
+      "nativeClaudePluginPassed": 46,
+      "installerPassed": 41,
+      "exporterAndCollectorPassed": 18,
+      "standaloneRuntimePassed": 20,
+      "bridge": {
+        "passed": 210,
+        "skippedOnWindows": 1,
+        "failureOnInitialRun": "The silent preview socket recovery test timed out under simultaneous test load. All ten preview recovery tests passed on their dedicated rerun. The full bridge suite then passed with three test workers and again with the default test settings."
+      }
+    },
+    "installedWebWorkspace": {
+      "fixture": "Headless Chrome, installed control UI and bridge, two simulated cameras",
+      "formatsListedPerCamera": [95, 95],
+      "lastFormatSelectableForBoth": true,
+      "previewsPreservedAspectRatio": true,
+      "focusAndBackToGrid": true,
+      "examplePrompts": 3,
+      "subscribersPerCameraWithTwoViewers": [2, 2],
+      "subscribersAfterClosingOne": [1, 1],
+      "subscribersAfterHidingLastViewer": [0, 0],
+      "subscribersAfterShowingViewerAgain": [1, 1],
+      "subscribersAfterNavigatingAway": [0, 0],
+      "simulatedRecordingContinued": true,
+      "idleCameraStartsOnStatusOnly": 0
+    }
+  },
+  "pending": ["Live hardware acceptance, including H.265, capture, recording and active analysis", "Native macOS arm64 and x64 qualification"],
+  "publication": "Local candidate"
+}

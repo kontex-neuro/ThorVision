@@ -1,0 +1,12 @@
+{
+  "version": "0.1.0",
+  "candidate": 9,
+  "handoff": "FrameLab-Agent-0.1.0-Setup-candidate9-Agent-Install.zip",
+  "zipSha256": "4f587ce06bdd3b8c2bd36cf06a80fb826a1b06750dcf7ce5c697e301b918f70d",
+  "runtimeSha256": "eaafa273f2af9341afeb87840302d06bbd4e82f3918b976fc0d8b258142d3af4",
+  "unchangedPayloadFiles": 570,
+  "handoffFiles": 576,
+  "changes": "README-based recipient instructions and current-user installer prompt; original candidate9 payload unchanged",
+  "macOS": "Intended; native qualification pending",
+  "setupKit": "Separately installed publisher skill; not required by recipient"
+}

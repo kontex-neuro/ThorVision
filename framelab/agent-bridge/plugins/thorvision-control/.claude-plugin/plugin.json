@@ -1,0 +1,5 @@
+{
+  "name": "thorvision-control",
+  "version": "0.3.1",
+  "description": "Compatibility notice: use framelab@thorvision-experimental and /start-framelab. This legacy entry starts no MCP server or hooks."
+}

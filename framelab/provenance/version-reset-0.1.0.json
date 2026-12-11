@@ -1,0 +1,57 @@
+{
+  "date": "2026-11-24",
+  "status": "source-version-reset-only; new artifacts and platform qualification pending",
+  "version": "0.1.0",
+  "runtimePackage": "@kontex/thorvision-framelab",
+  "claudePlugin": "framelab",
+  "previousSourceVersions": {
+    "agent-bridge/package.json": "0.2.7-experimental.1",
+    "agent-bridge/deployment/runtime/package.json": "0.2.7-experimental.1",
+    "agent-bridge/plugins/thorvision-framelab/.claude-plugin/plugin.json": "0.3.21-experimental.4"
+  },
+  "dependencyLocks": {
+    "agent-bridge/package-lock.json": {
+      "previousVersion": "0.2.7-experimental.1",
+      "resolvedDependenciesUnchanged": true,
+      "entries": 135
+    },
+    "agent-bridge/deployment/runtime/npm-shrinkwrap.json": {
+      "previousVersion": "0.2.7-experimental.1",
+      "resolvedDependenciesUnchanged": true,
+      "entries": 95
+    }
+  },
+  "baselineArchiveSha256": "0f3b1124eb6096a1cb9ed9c5886b43cacac012a5cad3559f2f48b09273774486",
+  "baselineUnchanged": true,
+  "artifactsRebuilt": false,
+  "installed": false,
+  "published": false,
+  "sharedSetupGuide": "C:\\Users\\kontex\\Desktop\\project\\framelab\\docs\\SETUP.md",
+  "metadataConsistencyPassed": true,
+  "strictPluginValidationPassed": true,
+  "directorySubmissionQualified": false,
+  "functionalQualification": "No new 0.1.0 artifact was built, installed, or tested with a live device.",
+  "sharedResources": [
+    "Node.js installation entry points",
+    "MCP runtime source and intended archive",
+    "WebUI",
+    "SDK reference",
+    "portable skills",
+    "Claude mod",
+    "locked runtime dependencies"
+  ],
+  "platformDifferences": [
+    "Native Node and agent installation",
+    "OS paths and shell",
+    "CPU architecture",
+    "independent platform and host qualification"
+  ],
+  "currentGaps": [
+    "Complete 0.1.0 setup not assembled",
+    "Fresh/repeat installation and upgrade acceptance pending",
+    "Real host discovery and live camera acceptance pending",
+    "Native macOS arm64/x64 qualification pending",
+    "Runtime robustness review and directory-submission requirements pending"
+  ],
+  "gitInitialized": false
+}

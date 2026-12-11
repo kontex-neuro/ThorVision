@@ -1,0 +1,59 @@
+{
+  "candidate": 12,
+  "date": "2026-11-26",
+  "runtimeArchiveSha256": "091267771e67ad24091a55eff5ca3c0058d1e1c857f6ddc22203201796a52c54",
+  "modHooksSha256": {
+    "native-workspace.js": "7a43cfca2ba5889f58a64b4afcfe84df1cbeb954e8e0578da6394339b0118e4f",
+    "camera-panel.js": "18f3b47d6e1a076cf0000520aba5fb378fed57f5fdb4a58801a8ba890e03282e",
+    "analysis-panel.js": "53dc766e13e1f4f93a2247bb8b475fc76c5f511418fb91d8dfc48003534983b1"
+  },
+  "windowsX64": {
+    "node": "24.19.0",
+    "npm": "11.17.0",
+    "cleanClaude": {
+      "host": "Claude",
+      "mode": "clean",
+      "scope": "user",
+      "deviceProbe": false,
+      "runtimeSha256": "091267771e67ad24091a55eff5ca3c0058d1e1c857f6ddc22203201796a52c54",
+      "passes": 2,
+      "cachedPluginFiles": 18
+    },
+    "localClaudeUpgrade": {
+      "host": "Claude",
+      "mode": "actual",
+      "scope": "user",
+      "deviceProbe": false,
+      "runtimeSha256": "091267771e67ad24091a55eff5ca3c0058d1e1c857f6ddc22203201796a52c54",
+      "passes": 1,
+      "cachedPluginFiles": 18
+    },
+    "claudeDesktopEngineDiscovery": {
+      "engine": "Desktop2.1.330",
+      "userPluginDiscovery": true,
+      "commands": [
+        "framelab"
+      ],
+      "framelabMcpConnected": true,
+      "modelCalls": 0
+    },
+    "nativeModTests": {
+      "passed": 61,
+      "failed": 0
+    },
+    "visualChecks": [
+      "Narrow stacked and expanded side-by-side live previews",
+      "Original aspect ratios",
+      "Neutral buttons, gold selected tab, blue review outline",
+      "Format picker on only the selected tile",
+      "Compact profile rows with grouped actions"
+    ],
+    "verificationOperations": "Opened previews and format choices and selected a profile in the picker for inspection."
+  },
+  "runtimeContinuity": "The exact runtime archive from candidate 11 supplies the WebGUI, capture and device controls.",
+  "macos": {
+    "arm64": "Pending native Desktop verification",
+    "x64": "Pending native Desktop verification",
+    "offlineDependencyProof": "Same locked runtime tested for both macOS targets in candidate 11"
+  }
+}

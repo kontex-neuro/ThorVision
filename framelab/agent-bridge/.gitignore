@@ -1,0 +1,9 @@
+node_modules/
+dist/
+# Generated from the pinned @openai/codex by `npm run protocol`.
+src/protocol/codex/
+__pycache__/
+*.py[cod]
+.release-build/
+release-artifacts/
+deployment/runtime/node_modules/

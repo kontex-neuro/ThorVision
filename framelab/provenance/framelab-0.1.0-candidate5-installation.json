@@ -1,0 +1,38 @@
+{
+  "date": "2026-11-25",
+  "product": "ThorVision FrameLab Agent",
+  "version": "0.1.0",
+  "candidate": 5,
+  "status": "Installed for local testing",
+  "platform": "Windows x64",
+  "setupFile": "FrameLab-Agent-0.1.0-Setup-candidate5.zip",
+  "setupZipSha256": "6206ff8d27168882fa1d5765a75372384e3621fe59e3c671bbe49df7429fd5a6",
+  "runtimeArchiveSha256": "cb704142a0d048ac9de6e5871ebd83ddf29ef949c35d5f095c94bceeaab390a9",
+  "previousInstallationRecord": "framelab-0.1.0-candidate4-installation.json",
+  "edition": "standard",
+  "installation": {
+    "Claude": "User-scoped native plugin, /framelab and /close-framelab skills. The configured project retains /start-framelab.",
+    "Codex": "User and configured experiment project"
+  },
+  "verification": {
+    "handoffFileHashesVerified": 565,
+    "distributionFileHashesVerified": 559,
+    "installedClaudePluginFilesVerified": 20,
+    "runtimeAndDependenciesMatchedCandidate4": true,
+    "upgradeFromCandidate4AndRepeat": ["Claude", "Codex"],
+    "unrelatedConfigurationChanged": [],
+    "codexFreshProcessTools": 14,
+    "claudeDesktopCommandInventory": {
+      "host": "Desktop bundled Claude Code 2.1.330",
+      "probe": "Fresh SDK initialize and MCP status, with no user messages or tool calls",
+      "commands": ["close-framelab", "framelab", "framelab:close-framelab", "framelab:digital-io", "framelab:sidebar", "framelab:start-framelab"],
+      "connectedFrameLabTools": 14
+    },
+    "desktopEngineNativePaneEvent": ["/framelab", "/framelab:sidebar"],
+    "nativeClaudePluginTestsPassed": 122,
+    "installerTestsPassed": 36,
+    "exporterTestsPassed": 16
+  },
+  "pending": ["Live hardware acceptance", "macOS installation qualification"],
+  "publication": "Local candidate"
+}

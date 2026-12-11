@@ -1,0 +1,60 @@
+{
+  "candidate": 10,
+  "date": "2026-11-26",
+  "runtimeSha256": "43620676f0bf67d2517e1a14484331232c0498f27af1e06cb0b961cf8d7176b8",
+  "platform": "Windows x64",
+  "node": "24.19.0",
+  "installations": {
+    "cleanClaude": {
+      "mode": "clean",
+      "scope": "user",
+      "deviceProbe": false,
+      "passes": 1
+    },
+    "actualClaude": {
+      "mode": "actual",
+      "scope": "user",
+      "deviceProbe": false,
+      "passes": 1
+    },
+    "cleanCodex": {
+      "mode": "clean",
+      "scope": "both",
+      "deviceProbe": false,
+      "passes": 1
+    },
+    "actualCodex": {
+      "mode": "actual",
+      "scope": "both",
+      "deviceProbe": false,
+      "passes": 1
+    }
+  },
+  "desktopDiscovery": {
+    "engine": "Desktop2.1.330",
+    "userPluginDiscovery": true,
+    "commands": [
+      "framelab"
+    ],
+    "framelabMcpConnected": true,
+    "modelCalls": 0
+  },
+  "browser": {
+    "engine": "Chromium headless shell",
+    "widths": [
+      1280,
+      420
+    ],
+    "simulatedPreviews": 2,
+    "copyReminder": true,
+    "sharedAuthoringTarget": true,
+    "noCaptureChange": true
+  },
+  "tests": {
+    "bridgePassed": 216,
+    "bridgeSkipped": 1,
+    "focusedBridgePassed": 40,
+    "nativeModPassed": 63
+  },
+  "limits": "Camera inputs were simulated. Native macOS installation, live hardware and model turns were not exercised for this PC candidate."
+}

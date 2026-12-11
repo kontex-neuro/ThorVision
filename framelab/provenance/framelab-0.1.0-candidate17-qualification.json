@@ -1,0 +1,34 @@
+{
+  "candidate": 17,
+  "date": "2026-11-27",
+  "runtimeArchiveSha256": "197a78da836a5ba51f19e750874d291fd2e1ac7bfa3ee9033131b48fc45dc7be",
+  "installerSha256": "caa30a74beaa0384d075343d32827c8bee806db945d378b1a4840e0b54cd5dee",
+  "defaultDeviceUrl": "http://192.168.177.100:8000/framelab",
+  "windowsX64": {
+    "installations": {
+      "claude": {
+        "agent": "claude",
+        "scope": "user",
+        "runtimeArchiveSha256": "197a78da836a5ba51f19e750874d291fd2e1ac7bfa3ee9033131b48fc45dc7be",
+        "usedPackagedDefault": true,
+        "passes": 2,
+        "localChecks": "passed"
+      },
+      "codex": {
+        "agent": "codex",
+        "scope": "both",
+        "runtimeArchiveSha256": "197a78da836a5ba51f19e750874d291fd2e1ac7bfa3ee9033131b48fc45dc7be",
+        "usedPackagedDefault": true,
+        "passes": 2,
+        "localChecks": "passed"
+      }
+    },
+    "installerRegressionTests": {
+      "passed": 35,
+      "failed": 0
+    }
+  },
+  "macosArm64": "Candidate 16 Apple silicon upgrade and device verification are recorded in the historical report. Candidate 17 has no native macOS result.",
+  "macosX64": "pending native validation",
+  "device": "Connection check omitted for isolated installs."
+}

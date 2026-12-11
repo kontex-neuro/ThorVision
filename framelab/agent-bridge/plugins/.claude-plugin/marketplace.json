@@ -1,0 +1,20 @@
+{
+  "name": "thorvision-experimental",
+  "owner": {
+    "name": "ThorVision"
+  },
+  "plugins": [
+    {
+      "name": "framelab",
+      "source": "./thorvision-framelab",
+      "description": "ThorVision FrameLab research workflows, native controls and live video.",
+      "version": "0.1.2"
+    },
+    {
+      "name": "thorvision-control",
+      "source": "./thorvision-control",
+      "description": "Legacy compatibility notice; use ThorVision FrameLab",
+      "version": "0.3.1"
+    }
+  ]
+}

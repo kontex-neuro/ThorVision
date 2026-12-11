@@ -1,0 +1,71 @@
+{
+  "candidate": 13,
+  "date": "2026-11-26",
+  "runtimeArchiveSha256": "f0e8e68ce4d73b8291e4c81cf6967b024329104de3776658af79ecbfa2a0417c",
+  "windowsX64": {
+    "node": "24.19.0",
+    "npm": "11.17.0",
+    "installations": {
+      "clean-Claude": {
+        "host": "Claude",
+        "mode": "clean",
+        "scope": "user",
+        "deviceProbe": false,
+        "runtimeSha256": "f0e8e68ce4d73b8291e4c81cf6967b024329104de3776658af79ecbfa2a0417c",
+        "passes": 2,
+        "cachedPluginFiles": 18
+      },
+      "clean-Codex": {
+        "host": "Codex",
+        "mode": "clean",
+        "scope": "both",
+        "deviceProbe": false,
+        "runtimeSha256": "f0e8e68ce4d73b8291e4c81cf6967b024329104de3776658af79ecbfa2a0417c",
+        "passes": 2
+      },
+      "actual-Claude": {
+        "host": "Claude",
+        "mode": "actual",
+        "scope": "user",
+        "deviceProbe": false,
+        "runtimeSha256": "f0e8e68ce4d73b8291e4c81cf6967b024329104de3776658af79ecbfa2a0417c",
+        "passes": 1,
+        "cachedPluginFiles": 18
+      }
+    },
+    "desktopEngineDiscovery": {
+      "engine": "Desktop2.1.330",
+      "userPluginDiscovery": true,
+      "commands": [
+        "framelab"
+      ],
+      "framelabMcpConnected": true,
+      "modelCalls": 0
+    },
+    "nativeModTests": {
+      "passed": 61,
+      "failed": 0
+    },
+    "bridgeTests": "passed",
+    "browser": {
+      "platform": "Windows x64",
+      "widths": [
+        1320,
+        420
+      ],
+      "profiles": true,
+      "sharedPrompt": true,
+      "perCameraReview": true,
+      "cleanupProtection": true,
+      "previewLeases": true,
+      "contextualWarnings": true,
+      "troubleshootingDisclosure": true,
+      "device": "loopback fixture"
+    }
+  },
+  "device": "Packaged browser verified against a loopback fixture. Production-device operations were excluded.",
+  "macos": {
+    "arm64": "Pending native installation and sidebar check",
+    "x64": "Pending native installation and sidebar check"
+  }
+}

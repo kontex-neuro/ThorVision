@@ -1,0 +1,63 @@
+{
+  "date": "2026-11-25",
+  "product": "ThorVision FrameLab Agent",
+  "version": "0.1.0",
+  "candidate": 7,
+  "edition": "standard",
+  "platform": "Windows x64",
+  "status": "Installed for local testing",
+  "setupFile": "FrameLab-Agent-0.1.0-Setup-candidate7.zip",
+  "setupZipSha256": "8fab405bb5c292fee84b75e185b37767535f28fceceddc6ee68e63409ec78783",
+  "runtimeArchiveSha256": "d5f855d49ff24e0a5a84991bb56514b8d4a370b5d3b4aa80cd198b448597011e",
+  "previousInstallationRecord": "framelab-0.1.0-candidate6-installation.json",
+  "installation": {
+    "Claude": "User-scoped native plugin and bare /framelab",
+    "Codex": "User and configured experiment project",
+    "priorDeviceConfigurationsPreserved": true,
+    "realDevicesContacted": false,
+    "unrelatedHostSettingsChanged": [],
+    "cleanInstallAndUpgradeFromCandidate6": ["Claude", "Codex"],
+    "repeatUpgradeReceiptsByteStable": true
+  },
+  "verification": {
+    "handoffFileHashesVerified": 567,
+    "distributionFileHashesVerified": 561,
+    "installedNativePluginFilesVerified": 17,
+    "offlinePackages": 96,
+    "newOfflineDependency": "jpeg-js@0.4.4",
+    "existingDependencyTarballsUnchanged": 95,
+    "freshHostDiscovery": {"claudeFrameLabCommands": ["framelab"], "claudeFrameLabTools": 14, "codexFrameLabTools": 14},
+    "installedDualView": {
+      "hosts": ["Claude Desktop bundled native rendering engine 2.1.330", "Chromium"],
+      "inputs": "Exact installed mod and runtime, two synthetic cameras with changing JPEG contents on a loopback device fixture",
+      "advancingCameraImagesPerSurface": 2,
+      "nativeFormatCatalogsVerified": [97, 97],
+      "lastFormatReviewableOnBoth": true,
+      "visibleExamples": 3,
+      "nativeFocusThenBackToGrid": true,
+      "nativeAnalysisViewThenBackToGrid": true,
+      "nativeAndWebUsersPerCamera": [2, 2],
+      "afterNativeHideOrClose": [1, 1],
+      "afterNativeReopen": [2, 2],
+      "afterWebClose": [1, 1],
+      "afterBothClose": [0, 0],
+      "nativeImageByteLimit": 96256,
+      "browserFrameBytesMatchedOriginals": true,
+      "deviceStartsOrChanges": 0,
+      "modelCalls": 0
+    },
+    "webOnly": "Two browser viewers and two simulated 95-format cameras. Hiding, showing, navigating away and closing one viewer left the other viewer and the simulated recording independent.",
+    "tests": {
+      "nativePluginPassed": 60,
+      "nativePluginStrictValidation": "passed",
+      "bridgePassed": 212,
+      "bridgeSkippedOnWindows": 1,
+      "bridgeRerun": "One mocked loopback preparation request failed during a concurrent test run. The affected suite passed separately and the full final bridge suite passed on rerun.",
+      "standaloneRuntimePassed": 20,
+      "installerPassed": 41,
+      "exporterAndCollectorPassed": 18
+    }
+  },
+  "pending": ["Hands-on Windows Desktop window and live-camera acceptance, including H.265 and device recording", "Native macOS arm64 and x64 qualification"],
+  "publication": "Local development candidate"
+}

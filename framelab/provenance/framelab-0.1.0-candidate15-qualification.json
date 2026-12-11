@@ -1,0 +1,84 @@
+{
+  "candidate": 15,
+  "date": "2026-11-26",
+  "runtimeArchiveSha256": "0bed1b55be655b7d763bf6241817a3139a691c1c41e63950aff7e2dbe3e0e835",
+  "scope": "Remove Troubleshooting and the test and recovery shortcut from the browser and native Analysis Profiles views. The legacy authoring page remains available directly for maintenance.",
+  "windowsX64": {
+    "node": "24.19.0",
+    "npm": "11.17.0",
+    "installations": {
+      "clean-Claude": {
+        "host": "Claude",
+        "mode": "clean",
+        "scope": "user",
+        "deviceProbe": false,
+        "runtimeSha256": "0bed1b55be655b7d763bf6241817a3139a691c1c41e63950aff7e2dbe3e0e835",
+        "passes": 2,
+        "cachedPluginFiles": 18
+      },
+      "actual-Claude": {
+        "host": "Claude",
+        "mode": "actual",
+        "scope": "user",
+        "deviceProbe": false,
+        "runtimeSha256": "0bed1b55be655b7d763bf6241817a3139a691c1c41e63950aff7e2dbe3e0e835",
+        "passes": 1,
+        "cachedPluginFiles": 18
+      },
+      "clean-Codex": {
+        "host": "Codex",
+        "mode": "clean",
+        "scope": "both",
+        "deviceProbe": false,
+        "runtimeSha256": "0bed1b55be655b7d763bf6241817a3139a691c1c41e63950aff7e2dbe3e0e835",
+        "passes": 2
+      },
+      "actual-Codex": {
+        "host": "Codex",
+        "mode": "actual",
+        "scope": "both",
+        "deviceProbe": false,
+        "runtimeSha256": "0bed1b55be655b7d763bf6241817a3139a691c1c41e63950aff7e2dbe3e0e835",
+        "passes": 1
+      }
+    },
+    "desktopEngineDiscovery": {
+      "engine": "Desktop2.1.330",
+      "userPluginDiscovery": true,
+      "commands": [
+        "framelab"
+      ],
+      "framelabMcpConnected": true,
+      "modelCalls": 0
+    },
+    "browser": {
+      "platform": "Windows x64",
+      "widths": [
+        1320,
+        420
+      ],
+      "profiles": true,
+      "sharedPrompt": true,
+      "perCameraReview": true,
+      "cleanupProtection": true,
+      "previewLeases": true,
+      "contextualWarnings": true,
+      "troubleshootingEntryRemoved": true,
+      "device": "loopback fixture"
+    },
+    "nativeModTests": {
+      "passed": 61,
+      "failed": 0,
+      "troubleshootingEntryRemoved": true
+    },
+    "controlUiAndServerTests": {
+      "passed": 37,
+      "failed": 0
+    }
+  },
+  "device": "Browser workflow exercised with a loopback fixture.",
+  "macos": {
+    "arm64": "Pending native installation and sidebar check",
+    "x64": "Pending native installation and sidebar check"
+  }
+}
