@@ -26,6 +26,7 @@ public:
     explicit CameraItem(std::unique_ptr<Camera> camera, QObject *parent = nullptr);
     ~CameraItem();
 
+    QString stable_id() const { return QString::fromStdString(_camera->stable_id()); }
     int id() const noexcept { return _camera->id(); };
     int port() const noexcept { return _camera->port(); };
     QString name() const noexcept { return QString::fromStdString(_camera->name()); };
@@ -38,7 +39,7 @@ public:
     QString default_codec() const noexcept { return tr("MJPEG"); };
     QString xdaq_timestamp() const noexcept { return QString::number(_metadata.fpga_timestamp); };
     // TODO
-    bool streaming() const noexcept { return _stream->streaming(); };
+    bool streaming() const noexcept { return _stream && _stream->streaming(); };
 
     void set_name(const QString &name);
     void set_cap(const QString &cap);
@@ -71,6 +72,8 @@ public:
                 emit metadata_changed();
             }
         );
+        connect(_stream.get(), &Stream::recording_fragment_closed, this, &CameraItem::recording_fragment_closed);
+        apply_selection();
         connect(_stream.get(), &Stream::status_changed, this, [this](bool streaming) {
             emit stream_status_changed(streaming);
         });
@@ -87,8 +90,11 @@ signals:
     void codecs_changed();
     void metadata_changed();
     void stream_status_changed(bool streaming);
+    void recording_fragment_closed(const QString &path);
 
 private:
+    void apply_selection();
+    std::optional<Camera::Cap> _applied_profile;
     std::unique_ptr<Camera> _camera;
     std::unique_ptr<Stream> _stream;
 

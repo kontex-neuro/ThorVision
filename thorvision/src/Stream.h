@@ -30,6 +30,7 @@ public:
     void reset();
     bool start(std::string_view codec);
     bool stop();
+    void set_port(int port) { _port = port; }
 
     bool streaming() const noexcept { return _streaming.load(); }
     void set_streaming(bool now) noexcept
@@ -55,6 +56,7 @@ public:
 signals:
     void metadata_received(const XDAQFrameData &metadata);
     void status_changed(bool streaming);
+    void recording_fragment_closed(const QString &path);
 
 private:
     QPointer<QQuickItem> _video_item;

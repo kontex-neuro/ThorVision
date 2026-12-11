@@ -64,6 +64,8 @@ set(cpp_files
     src/Stream.cc
     src/Config.h
     src/Config.cc
+    src/ExtensionClient.h
+    src/ExtensionClient.cc
 )
 set(resources
     ../resources/camera-connect.gif
@@ -154,6 +156,8 @@ target_link_libraries(ThorVision
         Qt6::Quick
         Qt6::QuickControls2
         Qt6::Svg
+        Qt6::WebSockets
+        Qt6::Concurrent
         PkgConfig::gstreamer
         spdlog::spdlog
         nlohmann_json::nlohmann_json
@@ -292,4 +296,25 @@ elseif(APPLE)
             RESULT_VARIABLE result
         )"
     )
+endif()
+
+
+option(THORVISION_BUILD_FRAMELAB_CHECKS "Build non-GUI FrameLab integration checks" OFF)
+if(THORVISION_BUILD_FRAMELAB_CHECKS)
+    add_executable(framelab_api_transport_test
+        tests/framelab_api_transport_test.cc
+        src/ExtensionClient.cc src/ExtensionClient.h
+        src/CameraItem.cc src/CameraItem.h
+        src/CameraModel.cc src/CameraModel.h
+        src/Stream.cc src/Stream.h)
+    set_target_properties(framelab_api_transport_test PROPERTIES AUTOMOC ON)
+    target_compile_features(framelab_api_transport_test PRIVATE cxx_std_23)
+    target_link_libraries(framelab_api_transport_test PRIVATE
+        Qt6::Core Qt6::Quick Qt6::WebSockets Qt6::Concurrent
+        PkgConfig::gstreamer PkgConfig::gstreamer-codecparsers
+        spdlog::spdlog nlohmann_json::nlohmann_json xdaqmetadata::xdaqmetadata libxvc::xvc)
+    add_executable(recording_filename_test tests/recording_filename_test.cc)
+    target_include_directories(recording_filename_test PRIVATE src)
+    target_compile_features(recording_filename_test PRIVATE cxx_std_23)
+    target_link_libraries(recording_filename_test PRIVATE Qt6::Core)
 endif()

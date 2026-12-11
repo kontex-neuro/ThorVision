@@ -52,6 +52,7 @@ public:
         emit selected_camera_changed(_selected_camera_index);
     };
 
+    const QList<CameraItem *> &cameras() const noexcept { return _cameras; }
     Q_INVOKABLE bool all_cameras_streaming() const;
     Q_INVOKABLE QVariantMap get(const int index) const noexcept;
 

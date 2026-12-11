@@ -83,8 +83,8 @@ void CameraModel::add_camera(std::unique_ptr<Camera> camera)
         set_selected_camera_index(0);
     }
 
-    camera_item->set_cap(camera_item->default_cap());
-    camera_item->set_codec(camera_item->default_codec());
+    if (camera_item->cap().isEmpty()) camera_item->set_cap(camera_item->default_cap());
+    if (camera_item->codec().isEmpty()) camera_item->set_codec(camera_item->default_codec());
 }
 
 void CameraModel::remove_camera(const int index)

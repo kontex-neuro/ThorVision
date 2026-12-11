@@ -1,4 +1,5 @@
 #include "CameraItem.h"
+#include "RecordingFilename.h"
 
 #include <spdlog/spdlog.h>
 
@@ -63,12 +64,18 @@ CameraItem::CameraItem(std::unique_ptr<Camera> camera, QObject *parent)
 
     _caps.insert(0, "");
     _codecs.insert(0, "");
+    if (const auto &profile = _camera->active_profile(); profile && profile->fps_d > 0) {
+        _cap = QString("%1x%2 @ %3FPS").arg(profile->width).arg(profile->height)
+            .arg(format_fps(double(profile->fps_n) / profile->fps_d));
+        _codec = profile->media_type == "video/x-h265" ? tr("H.265") : tr("MJPEG");
+        _applied_profile = *profile;
+    }
 }
 
 CameraItem::~CameraItem()
 {
     if (!_camera) return;
-    _camera->stop();
+    if (_camera->stable_id().empty()) _camera->stop();
 }
 
 void CameraItem::set_name(const QString &name)
@@ -82,20 +89,7 @@ void CameraItem::set_cap(const QString &cap)
     if (_cap == cap) return;
     _cap = cap;
     emit cap_changed();
-    if (_codec.isEmpty()) return;
-    if (!_quality_format.contains({_cap, _codec})) return;
-
-    spdlog::info(
-        "CameraItem::set_cap() id = {}, name = {}, cap = {} codec = {}",
-        _camera->id(),
-        _camera->name(),
-        _cap.toStdString(),
-        _codec.toStdString()
-    );
-    const auto &gst_cap = _quality_format[{_cap, _codec}];
-
-    _stream->start(gst_cap.media_type);
-    _camera->start(gst_cap);
+    apply_selection();
 }
 
 void CameraItem::set_codec(const QString &codec)
@@ -103,20 +97,23 @@ void CameraItem::set_codec(const QString &codec)
     if (_codec == codec) return;
     _codec = codec;
     emit codec_changed();
-    if (_cap.isEmpty()) return;
-    if (!_quality_format.contains({_cap, _codec})) return;
+    apply_selection();
+}
 
-    spdlog::info(
-        "CameraItem::set_codec() id = {}, name = {}, cap = {} codec = {}",
-        _camera->id(),
-        _camera->name(),
-        _cap.toStdString(),
-        _codec.toStdString()
-    );
-    const auto &gst_cap = _quality_format[{_cap, _codec}];
-
-    _stream->start(gst_cap.media_type);
-    _camera->start(gst_cap);
+void CameraItem::apply_selection()
+{
+    if (!_stream || !_quality_format.contains({_cap, _codec})) return;
+    const auto selected = _quality_format.value({_cap, _codec});
+    const bool same = _applied_profile && _applied_profile->media_type == selected.media_type
+        && _applied_profile->width == selected.width && _applied_profile->height == selected.height
+        && _applied_profile->fps_n == selected.fps_n && _applied_profile->fps_d == selected.fps_d;
+    if (!same && !_camera->start(selected)) {
+        spdlog::warn("Device rejected camera settings for {}", _camera->id());
+        return;
+    }
+    _applied_profile = selected;
+    _stream->set_port(_camera->port());
+    if (!same || !_stream->streaming()) _stream->start(selected.media_type);
 }
 
 void CameraItem::update_metadata(const XDAQFrameData &metadata)
@@ -140,7 +137,9 @@ bool CameraItem::start_recording(const RecorderSettings &settings)
               )
             : std::filesystem::path(settings.dir_name().toStdString());
     const auto &record_dir = parent_dir / dir_name;
-    const auto &filepath = record_dir / _camera->name();
+    const auto filename = recording_filename_component(QString::fromStdString(_camera->name()));
+    const auto filepath = record_dir / (filename.toStdString() + "-" +
+        QDateTime::currentDateTimeUtc().toString("HHmmss-zzz").toStdString());
 
     auto duration = std::chrono::seconds(10);
     if (split) {
@@ -162,9 +161,9 @@ bool CameraItem::start_recording(const RecorderSettings &settings)
 
     xvc::RecordConfig config(filepath, split, duration);
 
-    if (_codec == tr("H.265")) {
+    if (_applied_profile && _applied_profile->media_type == "video/x-h265") {
         return _stream->start_h265_recording(config);
-    } else if (_codec == "MJPEG") {
+    } else if (_applied_profile && _applied_profile->media_type == "image/jpeg") {
         return xvc::start_jpeg_recording(_stream->_pipeline, config);
     }
     return false;
@@ -174,9 +173,9 @@ bool CameraItem::stop_recording()
 {
     spdlog::info("Stopping recording for camera {}", _camera->id());
 
-    if (_codec == tr("H.265")) {
+    if (_applied_profile && _applied_profile->media_type == "video/x-h265") {
         return _stream->stop_h265_recording();
-    } else if (_codec == "MJPEG") {
+    } else if (_applied_profile && _applied_profile->media_type == "image/jpeg") {
         return xvc::stop_jpeg_recording(_stream->_pipeline);
     }
     return false;

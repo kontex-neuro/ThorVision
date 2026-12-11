@@ -1,4 +1,5 @@
 #include "WebSocketClient.h"
+#include "xdaqvc/endpoint.h"
 
 #include <spdlog/spdlog.h>
 
@@ -9,11 +10,12 @@ WebSocketClient::WebSocketClient(QObject *parent) : QObject(parent) { connect_cl
 void WebSocketClient::connect_client()
 {
     _ws_client = std::make_unique<xvc::ws_client>(
-        "192.168.177.100", "8000",
+        xvc::device_host(), std::to_string(xvc::device_port()),
         [this](std::string_view event) {
             try {
                 const auto &device_event = nlohmann::json::parse(event);
                 const auto &event_type = device_event.at("event_type").get<std::string>();
+                if (event_type == "RecordingState") return;
                 const auto &camera_json = device_event.at("camera");
 
                 if (event_type == "Added") {

@@ -1,4 +1,5 @@
 #include "Stream.h"
+#include "xdaqvc/endpoint.h"
 
 #include <gst/gstelement.h>
 #include <gst/gstobject.h>
@@ -182,6 +183,11 @@ static gboolean bus_handler(GstBus *, GstMessage *msg, gpointer user_data)
     }
     case GST_MESSAGE_ELEMENT: {
         auto const structure = gst_message_get_structure(msg);
+        if (gst_structure_has_name(structure, "splitmuxsink-fragment-closed")) {
+            if (auto path = gst_structure_get_string(structure, "location"))
+                emit stream->recording_fragment_closed(QString::fromUtf8(path));
+            break;
+        }
         if (!gst_structure_has_name(structure, "GstBinForwarded")) break;
         GstMessage *forward_msg = nullptr;
 
@@ -381,7 +387,7 @@ Stream::Stream(QQuickItem *video_item, int index, int port, QObject *parent)
       _port(port),
       _streaming(false)
 {
-    init_pipeline(pipeline_desc(std::format("{}:{}", "192.168.177.100", _port), "image/jpeg"));
+
 
     // TODO: This callback prevent others windows from going blank when camera unplugged.
     connect(
@@ -415,7 +421,7 @@ bool Stream::init_pipeline(std::string_view pipeline_desc)
 
     GError *err = nullptr;
     _pipeline = GST_PIPELINE(gst_parse_launch(pipeline_desc.data(), &err));
-    if (!_pipeline) {
+    if (!_pipeline || err) {
         spdlog::error("Failed to parse pipeline: {}", err ? err->message : "unknown");
         g_clear_error(&err);
         return false;
@@ -584,20 +590,14 @@ void Stream::reset()
 
 bool Stream::start(std::string_view media_type)
 {
-    if (!_pipeline) {
-        spdlog::error("Pipeline is null, cannot start stream");
-        return false;
-    }
-
-    if (_streaming) {
-        reset();
-        init_pipeline(pipeline_desc(std::format("{}:{}", "192.168.177.100", _port), media_type));
-    }
+    if (_pipeline) reset();
+    if (!init_pipeline(pipeline_desc(std::format("{}:{}", xvc::device_host(), _port), media_type))) return false;
 
     if (auto window = _video_item->window()) {
         window->scheduleRenderJob(
             new StartPipeline(_pipeline), QQuickWindow::BeforeSynchronizingStage
         );
+        window->update();
     }
     return true;
 }

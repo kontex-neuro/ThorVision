@@ -15,6 +15,7 @@
 #include <cstdlib>
 
 #include "CameraModel.h"
+#include "ExtensionClient.h"
 #include "Config.h"
 #include "HttpServer.h"
 #include "Recorder.h"
@@ -100,6 +101,7 @@ int main(int argc, char *argv[])
     Config config(recorder.settings, camera_model);
     HttpServer http_server(recorder, camera_model);
     UpdateController update_controller;
+    ExtensionClient framelab(camera_model, nullptr, false);
 
     QQmlApplicationEngine engine;
 
@@ -132,7 +134,7 @@ int main(int argc, char *argv[])
     QObject::connect(
         &server,
         &Server::status_change,
-        [&camera_model, &update_controller](const auto &connected) {
+        [&camera_model, &update_controller, &framelab](const auto &connected) {
             if (connected) {
                 // No cameras are enumerated here. On connect the app talks to the server for
                 // one purpose only -- read its version and decide whether to update -- because
@@ -141,6 +143,7 @@ int main(int argc, char *argv[])
                 update_controller.on_device_connected();
             } else {
                 update_controller.on_device_disconnected();
+                framelab.disconnect_device();
                 for (auto i = camera_model.rowCount() - 1; i >= 0; --i) {
                     camera_model.remove_camera(i);
                 }
@@ -153,7 +156,7 @@ int main(int argc, char *argv[])
     QObject::connect(
         &update_controller,
         &UpdateController::streams_released,
-        [&camera_model, &config, &ws_client, &update_controller]() {
+        [&camera_model, &config, &ws_client, &update_controller, &framelab]() {
             // The camera-event socket is attached to the device server, which an update
             // restarts. That connection dies with it and does not come back on its own, so
             // without this every hotplug event is lost until the app is restarted. Only
@@ -185,6 +188,9 @@ int main(int argc, char *argv[])
             for (auto &camera : cameras) {
                 camera_model.add_camera(std::move(camera));
             }
+            if (const auto &device = update_controller.discovered_device();
+                device && device->modern && device->framelab_supported)
+                framelab.connect_device();
             if (config.has_default_config()) {
                 config.load_default();
             }
