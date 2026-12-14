@@ -177,6 +177,7 @@ private:
     void end_relay(const std::shared_ptr<Relay> &relay, bool going_away = false);
     void write_discovery();
     void remove_discovery();
+    void remove_stale_discovery();
     QString device_origin() const;
     QString device_prefix() const;
 

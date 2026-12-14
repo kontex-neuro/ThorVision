@@ -1,5 +1,16 @@
 #include "GatewayServer.h"
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#else
+#include <cerrno>
+#include <csignal>
+#endif
+
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
@@ -149,6 +160,7 @@ GatewayServer::GatewayServer(GatewayDevice &device, Proposals &proposals, AgentA
     connect(&_job_poll, &QTimer::timeout, this, &GatewayServer::poll_job);
     connect(&_proposals, &Proposals::execute, this, &GatewayServer::execute_proposal);
     _job_open = job_open();
+    remove_stale_discovery();
 }
 
 GatewayServer::~GatewayServer() { stop(); }
@@ -382,6 +394,36 @@ void GatewayServer::write_discovery()
 #ifndef Q_OS_WIN
     QFile::setPermissions(discovery_path(), QFileDevice::ReadOwner | QFileDevice::WriteOwner);
 #endif
+}
+
+namespace
+{
+bool process_running(qint64 pid)
+{
+    if (pid <= 0) return false;
+#ifdef _WIN32
+    const HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, DWORD(pid));
+    if (!process) return GetLastError() == ERROR_ACCESS_DENIED;
+    DWORD code = 0;
+    const bool running = GetExitCodeProcess(process, &code) && code == STILL_ACTIVE;
+    CloseHandle(process);
+    return running;
+#else
+    return ::kill(pid_t(pid), 0) == 0 || errno == EPERM;
+#endif
+}
+}  // namespace
+
+void GatewayServer::remove_stale_discovery()
+{
+    // A Desktop that was killed or crashed leaves its file behind. Clear it when this Desktop
+    // starts, so nothing points at a gateway that is gone. A file of a Desktop that still runs
+    // is left alone.
+    QFile file(discovery_path());
+    if (!file.open(QIODevice::ReadOnly)) return;
+    const QJsonObject object = QJsonDocument::fromJson(file.readAll()).object();
+    file.close();
+    if (!process_running(object.value(QStringLiteral("pid")).toInteger())) QFile::remove(discovery_path());
 }
 
 void GatewayServer::remove_discovery()
