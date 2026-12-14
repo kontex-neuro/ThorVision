@@ -22,8 +22,8 @@ function fixture(t, agent, scope) {
   const claudeDir = join(home, '.claude');
   const user = scope === 'user';
   const args = ['--agent', agent, '--scope', scope, '--home', home, '--claude', 'none', ...(user ? [] : ['--workspace', project])];
-  const run = (...extra) => node(join(bundle, 'install-framelab.mjs'), [...args, '--quiet', '--device-url', 'http://127.0.0.1:1/framelab', ...extra], {}, project);
-  const verbose = (...extra) => node(join(bundle, 'install-framelab.mjs'), [...args, '--device-url', 'http://127.0.0.1:1/framelab', ...extra], {}, project);
+  const run = (...extra) => node(join(bundle, 'install-framelab.mjs'), [...args, '--quiet', ...extra], {}, project);
+  const verbose = (...extra) => node(join(bundle, 'install-framelab.mjs'), [...args, ...extra], {}, project);
   const receipt = user ? join(home, '.thorvision', 'installations', agent + '.json') : join(project, '.thorvision', 'framelab-distribution.json');
   const preflight = () => {
     const result = run('--preflight');

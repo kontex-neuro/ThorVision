@@ -8,6 +8,7 @@ import { calls, fakeClaude, node, pretty, readJson, rootBundle, temp, write } fr
 
 const id = 'framelab@thorvision-framelab-2646740e6c36';
 const marketplace = 'thorvision-framelab-2646740e6c36';
+// The address the retired plugin saved in its options; setup reads past it and never uses it.
 const pluginDevice = 'http://10.1.2.3:8000/framelab';
 // A copy of the shape found in a real user settings file with the plugin enabled.
 const legacySettings = (extra = {}) => pretty({
@@ -68,7 +69,8 @@ test('Claude user scope: lists the user-scope plugin, stops when declined, then 
   const [backup] = backups(ctx.userSettings);
   assert.equal(readFileSync(join(ctx.claudeDir, backup), 'utf8'), original);
   const entry = readJson(ctx.config).mcpServers.framelab;
-  assert.equal(entry.args[entry.args.indexOf('--device-url') + 1], pluginDevice, 'the plugin device address is carried over');
+  assert.ok(!entry.args.includes('--device-url'), 'no address is passed to the MCP server');
+  assert.ok(![ctx.config, ctx.receipt].some(path => readFileSync(path, 'utf8').includes('10.1.2.3')), 'the plugin address is not carried over');
   const receipt = readJson(ctx.receipt);
   assert.deepEqual(receipt.legacyPluginsDisabled.map(({ ids, scope, method }) => ({ ids, scope, method })),
     [{ ids: [id], scope: 'user', method: 'claude-cli' }]);
@@ -161,7 +163,7 @@ for (const scope of ['user', 'project']) {
     write(ctx.project, { '.claude/settings.json': pretty({ enabledPlugins: { [id]: true } }) });
     const originals = [ctx.userSettings, ctx.projectSettings].map(path => readFileSync(path, 'utf8'));
     assert.deepEqual(preflight(ctx).legacyPlugins, []);
-    const result = ctx.run('--device-url', 'http://127.0.0.1:1/framelab');
+    const result = ctx.run();
     assert.equal(result.status, 0, result.stderr);
     assert.ok(projectEntry(ctx.config));
     assert.deepEqual([ctx.userSettings, ctx.projectSettings].map(path => readFileSync(path, 'utf8')), originals);

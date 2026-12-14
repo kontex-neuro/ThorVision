@@ -42,14 +42,15 @@ export function treeBytes(root) {
 export const sidebarSkill = label => `---\nname: sidebar\ndescription: Open the FrameLab sidebar (${label}).\ndisable-model-invocation: true\n---\n\n\`/framelab:sidebar\` fallback (${label}); keep name: sidebar text in the body.\n`;
 
 // SIDEBAR adds skills/sidebar (candidate 5 and later); earlier fixtures ship none.
-export function marketplaceFiles(label, close = true, sidebar = false) {
+// ADDRESS adds the address option that candidate 2 declared; current mods take no address.
+export function marketplaceFiles(label, close = true, sidebar = false, address = false) {
   const plugin = 'thorvision-framelab/';
   return {
     '.claude-plugin/marketplace.json': pretty({ name: 'thorvision-framelab', owner: { name: 'ThorVision' },
       plugins: [{ name: 'framelab', source: './thorvision-framelab', version: '0.1.0' }] }),
     [plugin + '.claude-plugin/plugin.json']: pretty({ name: 'framelab', version: '0.1.0', userConfig: {
       bridge_dir: { type: 'directory', title: 'FrameLab runtime', description: 'runtime' },
-      device_url: { type: 'string', title: 'Device API', description: 'device' },
+      ...(address ? { device_url: { type: 'string', title: 'Device API', description: 'device' } } : {}),
       workspace: { type: 'directory', title: 'Analytics project', description: 'workspace' } } }),
     [plugin + '.mcp.json']: pretty({ mcpServers: { framelab: { command: 'node', args: ['${CLAUDE_PLUGIN_ROOT}/hooks/start-mcp.mjs'] } } }),
     [plugin + 'hooks/start-mcp.mjs']: `// portable bootstrap\n`,
@@ -62,12 +63,15 @@ export function marketplaceFiles(label, close = true, sidebar = false) {
   };
 }
 
-// Minimal installed runtime accepted by install-claude-mod.mjs.
+// The address check that only the frozen candidate 2 adapters import from a runtime.
+const legacyAddressCheck = { 'dist/device-url.js': 'export function validateDeviceUrl(value) { return new URL(value); }\n' };
+
+// Minimal installed runtime accepted by install-claude-mod.mjs (current and candidate 2).
 export function fakeRuntime(root, label) {
   write(root, {
     'bin/thorvision-framelab.mjs': `console.log(JSON.stringify({ ok: true, version: '0.1.0', label: ${JSON.stringify(label)} }));\n`,
     'dist/tools/server.js': 'export {};\n',
-    'dist/device-url.js': 'export function validateDeviceUrl(value) { return new URL(value); }\n',
+    ...legacyAddressCheck,
   });
   return root;
 }
@@ -89,7 +93,7 @@ export function claudeBundle(root, label, adapters = 'current', { sidebar = fals
   }
   // The current claude/startup-skill.mjs re-exports the shipped root module.
   if (adapters !== 'candidate2') cpSync(join(installerRoot, 'legacy-skills.mjs'), join(root, 'legacy-skills.mjs'));
-  const marketplace = marketplaceFiles(label, adapters !== 'candidate2', sidebar);
+  const marketplace = marketplaceFiles(label, adapters !== 'candidate2', sidebar, adapters === 'candidate2');
   if (singleCommand) {
     const plugin = 'thorvision-framelab/skills/';
     for (const name of ['start', 'sidebar', 'close-framelab']) delete marketplace[plugin + name + '/SKILL.md'];
@@ -117,17 +121,30 @@ export const mutating = list => list.filter(args => args[0] === 'plugin' && (['i
 
 // ---------- complete root bundles for install-framelab.mjs ----------
 
-// A runtime package whose `setup` is the real packaged runtime CLI and whose `doctor`
-// is replaced by an offline success (no MCP SDK or device in tests).
-function runtimePackage(label, skills) {
+// The runtime's doctor without an MCP SDK, ThorVision Desktop or device. Local checks pass; without
+// --offline, FAKE_DESKTOP=absent answers as the runtime does when ThorVision Desktop is not running.
+const fakeDoctor = label => `if (process.argv[2] === 'doctor') {
+  const offline = process.argv.includes('--offline'), absent = !offline && process.env.FAKE_DESKTOP === 'absent';
+  const checks = [{ name: 'release-files', ok: true }, { name: 'mcp-tools', ok: true }, { name: 'sdk-contract', ok: true },
+    ...(offline ? [{ name: 'device-api', skipped: true }] : absent ? [] : [{ name: 'device-api', ok: true }])];
+  console.log(JSON.stringify({ ok: !absent, checks, label: ${JSON.stringify(label)}, args: process.argv.slice(3),
+    ...(absent ? { error: 'ThorVision Desktop is not running. Start ThorVision Desktop and connect the device there, then try again.' } : {}) }));
+  if (absent) process.exitCode = 1;
+}`;
+
+// A runtime package whose `setup` is the real packaged runtime CLI and whose `doctor` is fakeDoctor.
+// LEGACY stands in for a candidate 2 runtime, which accepted the address its installer passes; the
+// current CLI refuses it, so the wrapper drops it.
+function runtimePackage(label, skills, legacy) {
   const realCli = readFileSync(runtimeCliSource);
+  const dropAddress = legacy ? `const at = process.argv.indexOf('--device-url');\nif (at > 0) process.argv.splice(at, 2);\n` : '';
   const files = {
     'package.json': pretty({ name: '@kontex/thorvision-framelab', version: '0.1.0' }),
     'dependency-lock.json': pretty({ packages: { '': { version: '0.1.0' } } }),
     'bin/runtime-cli.mjs': realCli,
-    'bin/thorvision-framelab.mjs': `import { main } from './runtime-cli.mjs';\nif (process.argv[2] === 'doctor') console.log(JSON.stringify({ ok: true, checks: [], label: ${JSON.stringify(label)} }));\nelse await main();\n`,
+    'bin/thorvision-framelab.mjs': `import { main } from './runtime-cli.mjs';\n${dropAddress}${fakeDoctor(label)}\nelse await main();\n`,
     'dist/tools/server.js': 'export {};\n',
-    'dist/device-url.js': 'export function validateDeviceUrl(value) { return new URL(value); }\n',
+    ...(legacy ? legacyAddressCheck : {}),
     ...Object.fromEntries(Object.entries(skills).map(([name, text]) => [`skills/${name}`, text])),
   };
   const fileHashes = Object.fromEntries(Object.entries(files).map(([name, data]) => [name, sha256(data)]));
@@ -163,7 +180,7 @@ console.log(JSON.stringify({ installed: true, prefix }));
 
 // A complete staged distribution root (payload/FrameLab equivalent).
 export function rootBundle(root, label, adapters = 'current', { sidebar = false } = {}) {
-  const pkg = runtimePackage(label, skillsFor(label));
+  const pkg = runtimePackage(label, skillsFor(label), adapters === 'candidate2');
   const artifact = `runtime archive ${label}\n`;
   const files = {
     'runtime-kit/install.mjs': fakeKitInstaller,

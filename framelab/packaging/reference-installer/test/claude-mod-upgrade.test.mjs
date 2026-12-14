@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { calls, claudeBundle, fakeClaude, fakeRuntime, marketplaceFiles, mutating, node, pretty, readJson, sha256, temp, treeBytes, write } from './helpers.mjs';
 
+// The address that candidate 2 and the legacy-named plugin recorded; current installs take none.
 const device = 'http://192.168.1.20:8000/framelab';
 
 function setup({ scope = 'user' } = {}) {
@@ -32,7 +33,7 @@ function install(ctx, which, { extra = [], env = {}, scope = ctx.scope } = {}) {
   const target = ctx[which];
   const legacy = which === 'c2';
   return node(join(target.bundle, 'claude/install-claude-mod.mjs'), ['--runtime', target.runtime, '--workspace', ctx.workspace,
-    '--device-url', device, '--config-dir', ctx.config, '--claude', fakeClaude, ...(scope ? ['--scope', scope] : []), ...extra],
+    ...(legacy ? ['--device-url', device] : []), '--config-dir', ctx.config, '--claude', fakeClaude, ...(scope ? ['--scope', scope] : []), ...extra],
   { FAKE_CLAUDE_VERSION: legacy ? '2.1.312' : '2.1.332', FAKE_CLAUDE_NORMALIZE: legacy ? '0' : '1', ...env });
 }
 
@@ -72,6 +73,10 @@ test('candidate 2 user-scope mod upgrades in place to candidate 3 with verified 
   assert.ok(existsSync(old.marketplace), 'previous marketplace is retained for recovery');
   assert.equal(current.previous.marketplace, old.marketplace);
   assert.equal(current.previous.inputs.bridge_dir, ctx.c2.runtime);
+  // The address candidate 2 recorded is dropped from the new receipt and its recovery record.
+  assert.equal(old.deviceUrl, device);
+  assert.ok(!JSON.stringify(current).includes(device), 'no address is stored');
+  assert.equal(state(ctx).configs[current.pluginId].device_url, undefined, 'no address option is supplied');
   assert.ok(!existsSync(join(ctx.workspace, '.thorvision/claude-mod-transition.json')));
   assert.match(readFileSync(current.startupSkill.path, 'utf8'), /candidate3/);
   unrelatedKept(ctx);
@@ -235,7 +240,7 @@ test('a Claude CLI that cannot re-point marketplaces fails with the recovery pat
 
 function seedLegacyName(ctx) {
   const portable = join(ctx.root, 'legacy-portable');
-  const files = marketplaceFiles('legacy-0.3.19', false);
+  const files = marketplaceFiles('legacy-0.3.19', false, false, true);
   const marketFile = '.claude-plugin/marketplace.json';
   const pluginFile = 'thorvision-framelab/.claude-plugin/plugin.json';
   const manifest = JSON.parse(files[marketFile]);
@@ -279,6 +284,7 @@ test('legacy-named user plugin migrates in its original workspace, repeats, and 
   const upgraded = receipt(ctx);
   assert.equal(upgraded.pluginId, legacy.pluginId.replace(/^thorvision-framelab@/, 'framelab@'));
   assert.equal(upgraded.previous.receipt.pluginId, legacy.pluginId);
+  assert.ok(!JSON.stringify(upgraded).includes(device), 'the legacy address is read without error and dropped');
   assertSingleFrameLab(ctx, upgraded.pluginId);
   assert.deepEqual(mutating(calls(ctx.config).slice(mark)).map(args => args.slice(0, 3)), [
     ['plugin', 'uninstall', legacy.pluginId], ['plugin', 'marketplace', 'add'], ['plugin', 'install', upgraded.pluginId],

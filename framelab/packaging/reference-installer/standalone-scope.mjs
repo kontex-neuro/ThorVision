@@ -8,6 +8,17 @@ import { managedRegistration, planUserRegistration, samePath, writeConfig } from
 import { removeAliasSkill, removeCloseSkill, removeStartupSkill } from './legacy-skills.mjs';
 
 export const pretty = value => JSON.stringify(value, null, 2) + '\n';
+// The device is reached only through ThorVision Desktop. Earlier installers wrote this option and an
+// address into MCP commands; such commands are still recognised as FrameLab's own when upgrading,
+// and passing the option to the installer is refused.
+export const LEGACY_ADDRESS_OPTION = '--device-url';
+export const ADDRESS_REFUSED = 'FrameLab no longer needs a device address: ThorVision Desktop connects to the device.';
+// Records written by earlier installers may carry an address; it is dropped, never reused.
+export function withoutAddress(record) {
+  if (!object(record)) return record;
+  const { deviceUrl: _dropped, ...rest } = record;
+  return rest;
+}
 export const readText = path => existsSync(path) ? readFileSync(path, 'utf8') : '';
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 export function readRecord(path) {
@@ -53,9 +64,9 @@ export function legacyUserOwnership(home, isolated) {
   const path = join(codexConfigDir(home, isolated), 'config.toml');
   const current = managedRegistration(path);
   const args = current?.entry.args || [];
-  // The old 'both' installer wrote this exact pinned command and a digest in its project's receipt.
+  // The old 'both' installer wrote this exact pinned command (with an address) and a digest in its project's receipt.
   if (![6, 8].includes(args.length) || args[1] !== 'serve' || args[2] !== '--workspace'
-    || !isAbsolute(args[3]) || args[4] !== '--device-url' || (args.length === 8 && args[6] !== '--camera')) return {};
+    || !isAbsolute(args[3]) || args[4] !== LEGACY_ADDRESS_OPTION || (args.length === 8 && args[6] !== '--camera')) return {};
   const workspace = args[3];
   const receipts = projectReceipts(workspace, 'codex').filter(receipt =>
     receipt.codexScope === 'both' && samePath(receipt.codexUser?.path, path) && receipt.codexUser.entrySha256 === current.entrySha256);
@@ -63,7 +74,6 @@ export function legacyUserOwnership(home, isolated) {
   const state = readRecord(join(workspace, '.thorvision', 'workspace.json'));
   return {
     digests: [current.entrySha256],
-    deviceUrl: args[5],
     skills: state.schema === 'thorvision.workspace/1' && samePath(state.workspace, workspace) ? state.managedSkills : {},
   };
 }
@@ -124,17 +134,6 @@ export function findLegacyPlugins(configDir, workspace, userScope) {
   }
   return [...found.values()].map(item => ({...item, label: 'Disable old FrameLab plugin (' + scopeLabels[item.scope]
     + (item.project && !samePath(item.project, workspace) ? ': ' + item.project : '') + ')'}));
-}
-
-// A device address saved by the old plugin, used only when setup has no other address.
-export function legacyPluginDeviceUrl(configDir, workspace) {
-  for (const [, path] of settingsFiles(configDir, workspace).reverse()) {
-    for (const [id, saved] of Object.entries(readRecord(path).pluginConfigs || {})) {
-      const value = pluginId(id) && object(saved) && (object(saved.options) ? saved.options.device_url : saved.device_url);
-      if (typeof value === 'string' && value) return value;
-    }
-  }
-  return undefined;
 }
 
 export function findClaudeCli(choice) {
@@ -322,7 +321,7 @@ export function removeLegacySkills(copies, configDir) {
   return {removed, kept};
 }
 
-export function hostPlan({agent, scope, workspace, home, isolated, configDir, runtime, deviceUrl, previous, legacy = {}, disablePlugins = false, claudeCli = null}) {
+export function hostPlan({agent, scope, workspace, home, isolated, configDir, runtime, previous, legacy = {}, disablePlugins = false, claudeCli = null}) {
   const user = scope === 'user';
   const root = configDir || (!isolated && process.env.CLAUDE_CONFIG_DIR);
   const claudeDir = claudeConfigDir(home, isolated, configDir);
@@ -334,14 +333,16 @@ export function hostPlan({agent, scope, workspace, home, isolated, configDir, ru
   const state = statePath ? readRecord(statePath) : {};
   if (state.schema !== undefined && state.schema !== 'thorvision.workspace/1') throw new Error('Unrecognized FrameLab workspace record.');
   const camera = workspace ? process.env.THORVISION_CAMERA || state.camera || '' : '';
+  // An address recorded by an earlier installer only reproduces the command that installer wrote.
+  const address = url => typeof url === 'string' && url ? [LEGACY_ADDRESS_OPTION,url] : [];
   const command = (rt, url, cam = camera, script = 'thorvision-framelab.mjs') => ({command:process.execPath, args: [join(rt,'bin',script),'serve',
-    ...(workspace ? ['--workspace',workspace] : []),'--device-url',url,...(cam ? ['--camera',cam] : [])]});
-  const entry = command(runtime,deviceUrl);
+    ...(workspace ? ['--workspace',workspace] : []),...address(url),...(cam ? ['--camera',cam] : [])]});
+  const entry = command(runtime);
   const priorEntries = [];
-  if (previous.runtime && previous.deviceUrl && (!workspace || samePath(previous.workspace,workspace)))
+  if (previous.runtime && (!workspace || samePath(previous.workspace,workspace)))
     priorEntries.push(command(previous.runtime, previous.deviceUrl, previous.camera || state.camera || ''));
   for (const saved of [state, ...(Array.isArray(state.runtimeHistory) ? state.runtimeHistory : [])]) {
-    if (saved?.schema === 'thorvision.workspace/1' && saved.runtime && saved.deviceUrl && samePath(saved.workspace, workspace)) {
+    if (saved?.schema === 'thorvision.workspace/1' && saved.runtime && samePath(saved.workspace, workspace)) {
       for (const script of ['thorvision-framelab.mjs','thorvision-mcp.mjs']) priorEntries.push(command(saved.runtime,saved.deviceUrl,saved.camera || '',script));
     }
   }
@@ -394,7 +395,7 @@ export function hostPlan({agent, scope, workspace, home, isolated, configDir, ru
   return {entry,config,extra,skillRoot,legacySkills,legacyPlugins,oldClaudeSkills,claudeDir,claudeCli,state,statePath,stateOriginal,camera};
 }
 
-export function applyScope(plan,{agent, workspace, runtime, deviceUrl, previous, replace}) {
+export function applyScope(plan,{agent, workspace, runtime, previous, replace}) {
   const {config,extra,skillRoot,state,statePath,camera} = plan;
   const release = readRecord(join(runtime,'release.json'));
   const skillFiles = {};
@@ -419,10 +420,10 @@ export function applyScope(plan,{agent, workspace, runtime, deviceUrl, previous,
   if (statePath) {
     const prior = [state,...(Array.isArray(state.runtimeHistory) ? state.runtimeHistory : [])]
       .filter(record => record?.schema === 'thorvision.workspace/1' && record.runtime && samePath(record.workspace,workspace))
-      .map(record => ({schema:record.schema,workspace,runtime:record.runtime,deviceUrl:record.deviceUrl,camera:record.camera || ''}))
-      .filter(record => !samePath(record.runtime,runtime) || record.deviceUrl !== deviceUrl || record.camera !== camera);
+      .map(record => ({schema:record.schema,workspace,runtime:record.runtime,camera:record.camera || ''}))
+      .filter(record => !samePath(record.runtime,runtime) || record.camera !== camera);
     const runtimeHistory = [...new Map(prior.map(record => [JSON.stringify(record),record])).values()].slice(0,32);
-    const saved = {...state, schema:'thorvision.workspace/1', workspace,deviceUrl,camera,runtime,runtimeVersion:release.version,runtimeHistory,
+    const saved = {...withoutAddress(state), schema:'thorvision.workspace/1', workspace,camera,runtime,runtimeVersion:release.version,runtimeHistory,
       releaseFilesSha256:release.filesSha256,managedSkills:{...state.managedSkills,...skillFiles},
       managedMcp:{...state.managedMcp,[agent]:registration}};
     writes.push({path:statePath,original:plan.stateOriginal,text:pretty(saved)});

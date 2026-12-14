@@ -15,7 +15,7 @@ import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
 import { ALIAS_SOURCE, ROOT_SKILL, closeLocation, installAliasSkill, installCloseSkill, installStartupSkill, planAliasSkill, planCloseSkill,
   planStartupSkill, removeAliasSkill, removeCloseSkill, removeStartupSkill } from './startup-skill.mjs';
@@ -29,6 +29,15 @@ const JOURNAL_SCHEMA = 'thorvision.claude-mod-transition/1';
 const PLUGIN = 'framelab';
 const LEGACY_PLUGIN = 'thorvision-framelab';
 const pluginName = id => id.split('@')[0];
+// The device is reached only through ThorVision Desktop; the mod takes no address. Receipts and plugin
+// options saved by earlier releases may carry one: it is read without error and dropped.
+const LEGACY_ADDRESS_OPTION = '--device-url';
+const ADDRESS_REFUSED = 'FrameLab no longer needs a device address: ThorVision Desktop connects to the device.';
+const withoutAddress = value => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  const { deviceUrl: _record, device_url: _option, ...rest } = value;
+  return rest;
+};
 const comparable = path => { const value = resolve(path); return process.platform === 'win32' ? value.toLowerCase() : value; };
 const samePath = (a, b) => typeof a === 'string' && typeof b === 'string' && a !== '' && b !== '' && comparable(a) === comparable(b);
 const inside = (child, parent) => comparable(child).startsWith(comparable(parent) + sep);
@@ -53,10 +62,11 @@ function treeDifference(actual, expected) {
 function options(args) {
   const result = {};
   const booleans = new Set(['restore-previous']);
-  const allowed = new Set([...booleans, 'runtime', 'workspace', 'device-url', 'config-dir', 'claude', 'scope']);
-  const usage = 'Use --runtime PACKAGE_ROOT --workspace ABSOLUTE_PATH --device-url URL [--config-dir DIR] [--claude EXECUTABLE] [--scope local|project|user], or --restore-previous --workspace ABSOLUTE_PATH [--config-dir DIR] [--claude EXECUTABLE].';
+  const allowed = new Set([...booleans, 'runtime', 'workspace', 'config-dir', 'claude', 'scope']);
+  const usage = 'Use --runtime PACKAGE_ROOT --workspace ABSOLUTE_PATH [--config-dir DIR] [--claude EXECUTABLE] [--scope local|project|user], or --restore-previous --workspace ABSOLUTE_PATH [--config-dir DIR] [--claude EXECUTABLE].';
   for (let n = 0; n < args.length; n++) {
     const flag = args[n], key = flag.slice(2);
+    if (flag === LEGACY_ADDRESS_OPTION) throw new Error(ADDRESS_REFUSED);
     if (!flag.startsWith('--') || !allowed.has(key)) throw new Error(usage);
     if (booleans.has(key)) { result[key] = true; continue; }
     if (!args[n + 1] || args[n + 1].startsWith('--')) throw new Error(usage);
@@ -64,7 +74,6 @@ function options(args) {
   }
   const required = result['restore-previous'] ? ['workspace'] : ['runtime', 'workspace'];
   for (const key of required) if (!isAbsolute(result[key] || '')) throw new Error(`--${key} must be an absolute path.`);
-  if (!result['restore-previous'] && !result['device-url']) throw new Error('Provide the current --device-url.');
   if (result['config-dir'] && !isAbsolute(result['config-dir'])) throw new Error('--config-dir must be an absolute path.');
   if (result.scope && !['local', 'project', 'user'].includes(result.scope)) throw new Error('--scope must be local, project, or user.');
   return result;
@@ -134,10 +143,10 @@ function pluginInputs(run, pluginId) {
 }
 
 function inputsMatch(configured, pluginId, inputs) {
-  if (configured?.pluginId !== pluginId || configured.unconfigured?.length) return false;
+  // A mod from an earlier release declared an address option; it is no longer supplied or compared.
+  if (configured?.pluginId !== pluginId || configured.unconfigured?.some(name => name !== 'device_url')) return false;
   // Claude Code normalizes `directory` options (for example to forward slashes on Windows).
-  return samePath(configured.inputs?.bridge_dir, inputs.bridge_dir) && samePath(configured.inputs?.workspace, inputs.workspace)
-    && configured.inputs?.device_url === inputs.device_url;
+  return samePath(configured.inputs?.bridge_dir, inputs.bridge_dir) && samePath(configured.inputs?.workspace, inputs.workspace);
 }
 
 function relevantPlugins(list, pluginId, workspace) {
@@ -194,7 +203,7 @@ function converge({ run, scope, pluginId, marketplaceName, target, inputs, owned
   if (plugin?.installPath && existsSync(plugin.installPath)) {
     try { cacheMatches = treeDifference(tree(plugin.installPath), expected).length === 0; } catch { cacheMatches = false; }
   }
-  const configArgs = ['--config', `bridge_dir=${inputs.bridge_dir}`, '--config', `device_url=${inputs.device_url}`, '--config', `workspace=${inputs.workspace}`];
+  const configArgs = ['--config', `bridge_dir=${inputs.bridge_dir}`, '--config', `workspace=${inputs.workspace}`];
   if (plugin && !cacheMatches) {
     journal?.begin();
     // Same-version updates keep the cached bytes; reinstall to refresh the cache.
@@ -221,7 +230,7 @@ function converge({ run, scope, pluginId, marketplaceName, target, inputs, owned
   // Verification: configuration, enabled with its MCP server, exact cached bytes.
   const configuredResult = pluginInputs(run, pluginId);
   if (!inputsMatch(configuredResult, pluginId, inputs))
-    throw new Error('Claude Code did not save the expected runtime, workspace, and device URL. Review the mod configuration.');
+    throw new Error('Claude Code did not save the expected runtime and workspace. Review the mod configuration.');
   const verified = jsonOut(run, ['plugin', 'list', '--json']);
   if (replaced && relevantPlugins(verified, replaced.id, workspace).length)
     throw new Error('Claude Code still reports the previous FrameLab plugin after migration.');
@@ -249,7 +258,7 @@ function recoveryText(workspace, flags, mayRestore, operation) {
 function previousFromReceipt(receipt) {
   if (receipt?.schema !== RECEIPT_SCHEMA || !receipt.marketplace) return null;
   return { pluginId: receipt.pluginId, marketplace: receipt.marketplace, sourceSha256: receipt.sourceSha256, marketplaceTreeSha256: receipt.marketplaceTreeSha256,
-    inputs: { bridge_dir: receipt.runtime, device_url: receipt.deviceUrl, workspace: receipt.workspace }, receipt };
+    inputs: { bridge_dir: receipt.runtime, workspace: receipt.workspace }, receipt: withoutAddress(receipt) };
 }
 
 // ---- Bare skills outside the plugin namespace ----
@@ -453,8 +462,6 @@ async function main() {
   if (!existsSync(cli) || !existsSync(join(runtime, 'dist/tools/server.js'))) throw new Error('The installed standalone FrameLab runtime is missing. Install the runtime first.');
   const verify = spawnSync(process.execPath, [cli, 'verify'], { encoding: 'utf8', windowsHide: true });
   if (verify.status !== 0) throw new Error(`Runtime verification failed: ${verify.stderr || verify.stdout}`);
-  const { validateDeviceUrl } = await import(pathToFileURL(join(runtime, 'dist/device-url.js')).href);
-  const deviceUrl = validateDeviceUrl(flags['device-url']).href.replace(/\/$/, '');
   const existingMcp = join(workspace, '.mcp.json');
   if (existsSync(existingMcp)) {
     const servers = readJson(existingMcp).mcpServers;
@@ -483,7 +490,7 @@ async function main() {
   }
   if (JSON.stringify(tree(marketplace)) !== JSON.stringify(expectedMarketplace)) throw new Error('The managed Claude marketplace changed locally. Review it before reinstalling.');
   const marketplaceTreeSha256 = hash(pretty(expectedMarketplace));
-  const inputs = { bridge_dir: runtime, device_url: deviceUrl, workspace };
+  const inputs = { bridge_dir: runtime, workspace };
   const previous = samePath(priorReceipt?.marketplace, marketplace) ? priorReceipt?.previous || null
     : journal?.from && !samePath(journal.from.marketplace, marketplace) ? journal.from : previousFromReceipt(priorReceipt);
   const target = { pluginId, marketplace, sourceSha256: digest, marketplaceTreeSha256, inputs };
@@ -491,9 +498,9 @@ async function main() {
   const result = installTarget(target, replacing, transition(previous, target, 'install'));
   const receipt = { schema: RECEIPT_SCHEMA, installed: true, pluginId, marketplace, marketplaceName, sourceSha256: digest, marketplaceTreeSha256,
     pluginTreeSha256: result.pluginTreeSha256, nativeHooksSha256: result.nativeHooksSha256, installPath: result.installPath,
-    installedVersion: result.installedVersion, runtime, workspace, deviceUrl, scope, claudeVersion: actual.join('.'), configurationChecked: true,
+    installedVersion: result.installedVersion, runtime, workspace, scope, claudeVersion: actual.join('.'), configurationChecked: true,
     ...(previous ? { previous: { pluginId: recordId(previous), marketplace: previous.marketplace, sourceSha256: previous.sourceSha256, marketplaceTreeSha256: previous.marketplaceTreeSha256,
-      inputs: previous.inputs, receipt: previous.receipt ? { ...previous.receipt, previous: undefined } : undefined } } : {}),
+      inputs: withoutAddress(previous.inputs), receipt: previous.receipt ? { ...withoutAddress(previous.receipt), previous: undefined } : undefined } } : {}),
     lastChange: result.steps.length ? result.steps : priorReceipt?.lastChange || 'none (already current)' };
   applyBareSkills(receipt, plans, priorReceipt, { workspace, scope, configDir });
   receipt.next = nextText(skills, receipt);

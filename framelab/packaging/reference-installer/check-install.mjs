@@ -4,13 +4,14 @@ import { isAbsolute, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { installationReceipt, projectReceipts, readRecord } from './standalone-scope.mjs';
 
-const usage = 'Use --workspace ABSOLUTE_PROJECT_FOLDER, or --scope user --agent codex|claude, with optional --check-device.';
+const usage = 'Use --workspace ABSOLUTE_PROJECT_FOLDER, or --scope user --agent codex|claude, with optional --check-desktop to check that ThorVision Desktop is reachable.';
 let temporary;
 try {
   const flags = {};
   for (let i = 2; i < process.argv.length; i++) {
     const key = process.argv[i];
-    if (key === '--check-device') flags.checkDevice = true;
+    // --check-device is the earlier name of --check-desktop.
+    if (key === '--check-desktop' || key === '--check-device') flags.checkDesktop = true;
     else if (['--workspace','--scope','--agent','--home'].includes(key) && process.argv[i+1] && !process.argv[i+1].startsWith('--'))
       flags[key.slice(2)] = process.argv[++i];
     else throw new Error(usage);
@@ -26,7 +27,7 @@ try {
   if (receipt.schema !== 'thorvision.framelab-installation/1') throw new Error('Unsupported installation receipt.');
   const workspace = flags.workspace || (temporary = mkdtempSync(join(tmpdir(),'framelab-check-')));
   const result = spawnSync(process.execPath,[join(receipt.runtime,'bin','thorvision-framelab.mjs'),'doctor','--workspace',workspace,
-    '--device-url',receipt.deviceUrl,'--json',...(flags.checkDevice ? [] : ['--offline'])],{stdio:'inherit',windowsHide:true});
+    '--json',...(flags.checkDesktop ? [] : ['--offline'])],{stdio:'inherit',windowsHide:true});
   if (result.error) throw result.error;
   process.exitCode = result.status ?? 1;
 } catch (error) {

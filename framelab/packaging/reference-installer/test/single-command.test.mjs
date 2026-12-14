@@ -18,7 +18,7 @@ function fixture(scope = 'user') {
   const local = join(workspace, '.claude/skills');
   const receipt = join(workspace, '.thorvision/claude-mod-install.json');
   const install = (bundle = current, restore = false) => {
-    const args = restore ? ['--restore-previous'] : ['--scope', scope, '--device-url', 'http://127.0.0.1:9/framelab', '--runtime', runtime];
+    const args = restore ? ['--restore-previous'] : ['--scope', scope, '--runtime', runtime];
     const result = node(join(bundle, 'claude/install-claude-mod.mjs'), [...args, '--workspace', workspace,
       '--config-dir', config, '--claude', fakeClaude], { CLAUDE_CONFIG_DIR: config, FAKE_CLAUDE_NORMALIZE: '1' });
     assert.equal(result.status, 0, result.stderr);

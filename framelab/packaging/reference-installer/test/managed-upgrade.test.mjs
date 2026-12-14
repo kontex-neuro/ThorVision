@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { blockText, projectEntry } from '../codex/codex-config.mjs';
 import { sha256, node, readJson, rootBundle, temp, write, pretty } from './helpers.mjs';
 
+// Earlier releases passed and recorded this address; current installs drop it.
 const deviceUrl = 'http://127.0.0.1:1/framelab';
 const prefix = '[mcp_servers.other]\ncommand = "operator-tool"\n\n';
 const suffix = '\n[profiles.keep]\nmodel = "operator-model"\n';
@@ -24,17 +25,22 @@ function priorInstall(t) {
   const receipt = readJson(shared);
   const userPath = join(home,'.codex/config.toml');
   const projectPath = join(workspace,'.codex/config.toml');
-  const project = projectEntry(projectPath);
+  // Earlier runtimes also wrote the address into the registration and the workspace record.
+  const unpinned = projectEntry(projectPath);
+  const project = {...unpinned,args:[...unpinned.args.slice(0,4),'--device-url',deviceUrl,...unpinned.args.slice(4)]};
   const pinned = blockText(project);
+  writeFileSync(projectPath,readFileSync(projectPath,'utf8').replace(blockText(unpinned),pinned));
+  const statePath = join(workspace,'.thorvision/workspace.json');
+  writeFileSync(statePath,pretty({...readJson(statePath),deviceUrl}));
   // Historical 'both' releases wrote this block in the user's config, placed its digest
   // in the project receipt, and stored global skill hashes exclusively in workspace.json.
   write(home,{'.codex/config.toml':prefix+pinned+suffix});
   const both = {...receipt,codexScope:'both',codexUser:{path:userPath,entrySha256:sha256(pinned)},skillFiles:{}};
   write(workspace,{'.thorvision/framelab-distribution.json.before-framelab-100.bak':pretty(both),
     '.thorvision/framelab-distribution.json':pretty({...receipt,agent:'claude',claudeMode:'skill'})});
-  const run = (agent,scope,overrideUrl) => node(join(bundle,'install-framelab.mjs'),['--agent',agent,'--scope',scope,
-    '--home',home,...(overrideUrl ? ['--device-url',overrideUrl] : []),...(scope === 'project' ? ['--workspace',workspace] : [])]);
-  return {root,workspace,home,bundle,run,shared,pinned,projectPath,userPath,
+  const run = (agent,scope) => node(join(bundle,'install-framelab.mjs'),['--agent',agent,'--scope',scope,
+    '--home',home,...(scope === 'project' ? ['--workspace',workspace] : [])]);
+  return {root,workspace,home,bundle,run,shared,pinned,projectPath,userPath,statePath,
     skill:join(home,'.agents/skills/thorvision-framelab/SKILL.md')};
 }
 
@@ -50,8 +56,8 @@ test('an old pinned Codex user upgrades from a receipt overwritten by Claude and
   assert.equal(read(ctx.shared),savedReceipt);
   const newEntry = projectEntry(ctx.userPath);
   assert.ok(!newEntry.args.includes('--workspace'));
-  assert.equal(newEntry.args[newEntry.args.indexOf('--device-url')+1],deviceUrl);
-  assert.equal(readJson(join(ctx.home,'.thorvision/installations/codex.json')).deviceUrl,deviceUrl);
+  assert.ok(!newEntry.args.includes('--device-url'),'the recorded address is dropped');
+  assert.equal(readJson(join(ctx.home,'.thorvision/installations/codex.json')).deviceUrl,undefined);
   assert.equal(read(ctx.userPath),prefix+blockText(newEntry)+suffix);
   assert.match(read(ctx.skill),/updated/);
   assert.equal(ctx.run('codex','user').status,0);
@@ -81,6 +87,8 @@ test('project installations keep each host receipt and check the requested host 
     assert.equal(readJson(join(ctx.workspace,'.thorvision/installations',host+'.json')).agent,host);
     assert.equal(readJson(ctx.shared).agent,host);
   }
+  assert.ok(!readFileSync(ctx.projectPath,'utf8').includes(deviceUrl),'the project registration no longer carries the address');
+  assert.equal(readJson(ctx.statePath).deviceUrl,undefined,'the workspace record no longer carries the address');
   const receipts = join(ctx.workspace,'.thorvision/installations');
   const claude = readJson(join(receipts,'claude.json'));
   const codex = readJson(join(receipts,'codex.json'));

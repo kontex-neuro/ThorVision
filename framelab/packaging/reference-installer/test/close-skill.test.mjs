@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { calls, claudeBundle, fakeClaude, fakeRuntime, mutating, node, readJson, rootBundle, temp } from './helpers.mjs';
 
-const device = 'http://192.168.1.20:8000/framelab';
+// Only the frozen candidate 2 adapter still takes an address.
+const legacyAddress = which => which === 'c2' ? ['--device-url', 'http://192.168.1.20:8000/framelab'] : [];
 const hasBackup = dir => readdirSync(dir).some(name => name.includes('.before-framelab-'));
 
 function setup() {
@@ -21,7 +22,7 @@ function setup() {
 }
 
 const mod = (ctx, which, { workspace = ctx.workspace, scope = 'user', extra = ['--config-dir', ctx.config], env = {} } = {}) =>
-  node(join(ctx[which], 'claude/install-claude-mod.mjs'), ['--runtime', ctx.runtime, '--workspace', workspace, '--device-url', device,
+  node(join(ctx[which], 'claude/install-claude-mod.mjs'), ['--runtime', ctx.runtime, '--workspace', workspace, ...legacyAddress(which),
     '--claude', fakeClaude, '--scope', scope, ...extra], { FAKE_CLAUDE_NORMALIZE: '1', ...env });
 const restore = (ctx, which, workspace = ctx.workspace) => node(join(ctx[which], 'claude/install-claude-mod.mjs'),
   ['--restore-previous', '--workspace', workspace, '--config-dir', ctx.config, '--claude', fakeClaude]);

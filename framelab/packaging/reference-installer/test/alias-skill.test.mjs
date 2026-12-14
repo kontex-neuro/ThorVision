@@ -6,7 +6,6 @@ import { test } from 'node:test';
 import { aliasText, installAliasSkill, planAliasSkill } from '../claude/startup-skill.mjs';
 import { calls, claudeBundle, fakeClaude, fakeRuntime, mutating, node, readJson, rootBundle, sidebarSkill, temp } from './helpers.mjs';
 
-const device = 'http://192.168.1.20:8000/framelab';
 const hasBackup = dir => existsSync(dir) && readdirSync(dir).some(name => name.includes('.before-framelab-'));
 const expectedAlias = label => sidebarSkill(label).replace(/^name: sidebar$/m, 'name: framelab');
 
@@ -23,7 +22,7 @@ function setup() {
 }
 
 const mod = (ctx, which, { workspace = ctx.workspace, scope = 'user', env = {} } = {}) =>
-  node(join(ctx[which], 'claude/install-claude-mod.mjs'), ['--runtime', ctx.runtime, '--workspace', workspace, '--device-url', device,
+  node(join(ctx[which], 'claude/install-claude-mod.mjs'), ['--runtime', ctx.runtime, '--workspace', workspace,
     '--claude', fakeClaude, '--scope', scope, '--config-dir', ctx.config], { FAKE_CLAUDE_NORMALIZE: '1', ...env });
 const restore = (ctx, which) => node(join(ctx[which], 'claude/install-claude-mod.mjs'),
   ['--restore-previous', '--workspace', ctx.workspace, '--config-dir', ctx.config, '--claude', fakeClaude]);

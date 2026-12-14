@@ -18,8 +18,8 @@ function fixture(t, agent, scope) {
   const config = agent === 'codex' ? join(owner, '.codex', 'config.toml') : join(owner, projectScope ? '.mcp.json' : '.claude.json');
   const receipt = projectScope ? join(owner,'.thorvision','framelab-distribution.json') : join(owner,'.thorvision','installations',agent+'.json');
   const args = ['--agent',agent,'--scope',scope,'--home',home, ...(projectScope ? ['--workspace',project] : [])];
-  const install = () => node(join(bundle,'install-framelab.mjs'), [...args,'--quiet','--device-url','http://127.0.0.1:1/framelab'],{},project);
-  const check = () => node(join(bundle,'check-install.mjs'), args, {}, project);
+  const install = (extra = [], env = {}) => node(join(bundle,'install-framelab.mjs'), [...args,'--quiet',...extra],env,project);
+  const check = (extra = [], env = {}) => node(join(bundle,'check-install.mjs'), [...args,...extra], env, project);
   return { root,home,project,config,skills,receipt,install,check };
 }
 
@@ -97,4 +97,34 @@ test('Claude preserves an unmanaged registration and a modified portable skill',
   assert.notEqual(repeat.status,0);
   assert.match(repeat.stderr,/unrecorded edits/);
   assert.equal(readFileSync(skill,'utf8'),'operator edit');
+});
+
+test('the address option is refused in one sentence before anything is installed', t => {
+  const ctx = fixture(t,'claude','project');
+  const result = ctx.install(['--device-url','http://127.0.0.1:1/framelab']);
+  assert.notEqual(result.status,0);
+  assert.equal(result.stderr.trim(),'FrameLab no longer needs a device address: ThorVision Desktop connects to the device.');
+  assert.ok(!existsSync(ctx.config) && !existsSync(ctx.receipt));
+});
+
+test('--check-desktop reports whether ThorVision Desktop is reachable; offline is the default', t => {
+  const ctx = fixture(t,'codex','project');
+  assert.equal(ctx.install().status,0);
+  assert.equal(readJson(ctx.receipt).checks.desktop,'not-checked');
+  let result = ctx.install(['--check-desktop']);
+  assert.equal(result.status,0,result.stderr);
+  assert.equal(readJson(ctx.receipt).checks.desktop,'reachable');
+  // Desktop not running: local setup still passes and the answer is recorded. --check-device is the earlier name.
+  result = node(join(ctx.root,'package','install-framelab.mjs'),
+    ['--agent','codex','--scope','project','--home',ctx.home,'--workspace',ctx.project,'--check-device'],{FAKE_DESKTOP:'absent'},ctx.project);
+  assert.equal(result.status,0,result.stderr);
+  assert.match(result.stdout,/ThorVision Desktop: not reachable \(ThorVision Desktop is not running\./);
+  assert.equal(readJson(ctx.receipt).checks.desktop,'not-reachable');
+  // The installed check: offline unless asked, then the runtime's own answer.
+  const offline = ctx.check();
+  assert.equal(offline.status,0,offline.stderr);
+  assert.ok(JSON.parse(offline.stdout).args.includes('--offline'));
+  const online = ctx.check(['--check-desktop'],{FAKE_DESKTOP:'absent'});
+  assert.notEqual(online.status,0);
+  assert.match(JSON.parse(online.stdout).error,/ThorVision Desktop is not running/);
 });

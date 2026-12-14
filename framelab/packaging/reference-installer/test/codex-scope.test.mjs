@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { blockText } from '../codex/codex-config.mjs';
 import { node, readJson, rootBundle, temp } from './helpers.mjs';
 
+// Candidate 2 took and recorded a device address; current installs take none.
 const device = 'http://192.168.1.20:8000/framelab';
 const TOP = '# personal settings\nmodel = "gpt-5"\n\n[profiles.fast]\nmodel = "gpt-5-mini"\n\n';
 const BOTTOM = '\n[mcp_servers.other]\ncommand = "other-tool"\nargs = ["--keep"]\n';
@@ -24,10 +25,11 @@ function setup() {
 }
 
 const install = (ctx, which, extra = [], workspace = ctx.workspace) => node(join(ctx[which], 'install-framelab.mjs'),
-  ['--agent', 'codex', '--workspace', workspace, '--device-url', device, '--home', ctx.home, ...extra],
+  ['--agent', 'codex', '--workspace', workspace, ...(which === 'c2' ? ['--device-url', device] : []), '--home', ctx.home, ...extra],
   { CODEX_HOME: join(ctx.root, 'must-not-be-used'), THORVISION_CAMERA: '' });
-const entry = (runtime, workspace) => ({ command: process.execPath,
-  args: [join(runtime, 'bin', 'thorvision-framelab.mjs'), 'serve', '--workspace', workspace, '--device-url', device] });
+// ADDRESS reproduces a registration written by an earlier release.
+const entry = (runtime, workspace, address) => ({ command: process.execPath,
+  args: [join(runtime, 'bin', 'thorvision-framelab.mjs'), 'serve', '--workspace', workspace, ...(address ? ['--device-url', address] : [])] });
 const bytes = path => existsSync(path) ? readFileSync(path, 'utf8') : null;
 const backups = dir => existsSync(dir) ? readdirSync(dir).filter(name => name.includes('.before-framelab-')) : [];
 
@@ -37,7 +39,8 @@ test('candidate 2 user registration migrates to the managed --codex-scope both b
   assert.equal(first.status, 0, first.stderr);
   const old = readJson(ctx.receipt);
   // A candidate 2 era user registration for this workspace (legacy markers and table name).
-  const oldEntry = entry(old.runtime, ctx.workspace);
+  assert.equal(old.deviceUrl, device);
+  const oldEntry = entry(old.runtime, ctx.workspace, device);
   // Windows launchers may report the same executable with a different path case.
   if (process.platform === 'win32') oldEntry.command = oldEntry.command.toUpperCase();
   const legacy = blockText(oldEntry).replace(/^.*\n.*\n/, LEGACY).replace(/END THORVISION FRAMELAB/, 'END THORVISION');
@@ -51,6 +54,8 @@ test('candidate 2 user registration migrates to the managed --codex-scope both b
   assert.equal(current.codexScope, 'both');
   assert.equal(current.previousInstallation.runtime, old.runtime);
   assert.equal(bytes(ctx.user), TOP + blockText(entry(current.runtime, ctx.workspace)) + BOTTOM, 'only the managed block changed');
+  assert.equal(current.deviceUrl, undefined, 'the recorded address is dropped');
+  assert.ok(!bytes(ctx.project).includes(device) && !bytes(ctx.user).includes(device));
   assert.ok(!existsSync(join(ctx.root, 'must-not-be-used')), 'isolated --home ignores CODEX_HOME');
 
   // Repeat without --codex-scope keeps the recorded scope and rewrites nothing.
@@ -94,21 +99,20 @@ test('foreign FrameLab registrations are refused before any install with unrelat
   }
 });
 
-test('the bundled camera endpoint is used without a device flag and can be overridden', () => {
+test('no device address is needed or stored, and the old address option is refused without changes', () => {
   const ctx = setup();
   const run = extra => node(join(ctx.c3, 'install-framelab.mjs'), [
     '--agent', 'codex', '--workspace', ctx.workspace, '--home', ctx.home, '--codex-scope', 'both', ...extra,
   ]);
   const first = run([]);
   assert.equal(first.status, 0, first.stderr);
-  const defaultDevice = 'http://192.168.177.100:8000/framelab';
-  assert.equal(readJson(ctx.receipt).deviceUrl, defaultDevice);
-  assert.ok(bytes(ctx.project).includes(defaultDevice));
-  assert.ok(bytes(ctx.user).includes(defaultDevice));
+  assert.equal(readJson(ctx.receipt).deviceUrl, undefined);
+  assert.equal(readJson(ctx.receipt).checks.desktop, 'not-checked');
+  for (const path of [ctx.project, ctx.user]) assert.ok(!bytes(path).includes('--device-url'), path);
 
-  const overridden = run(['--device-url', device]);
-  assert.equal(overridden.status, 0, overridden.stderr);
-  assert.equal(readJson(ctx.receipt).deviceUrl, device);
-  assert.ok(bytes(ctx.project).includes(device));
-  assert.ok(bytes(ctx.user).includes(device));
+  const before = { project: bytes(ctx.project), user: bytes(ctx.user), receipt: bytes(ctx.receipt) };
+  const refused = run(['--device-url', device]);
+  assert.notEqual(refused.status, 0);
+  assert.equal(refused.stderr.trim(), 'FrameLab no longer needs a device address: ThorVision Desktop connects to the device.');
+  assert.deepEqual({ project: bytes(ctx.project), user: bytes(ctx.user), receipt: bytes(ctx.receipt) }, before);
 });
