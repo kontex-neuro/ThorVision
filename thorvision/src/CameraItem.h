@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QSize>
 #include <QHash>
 #include <QObject>
 #include <QString>
@@ -43,6 +44,12 @@ public:
     QString xdaq_timestamp() const noexcept { return QString::number(_metadata.fpga_timestamp); };
     // TODO
     bool streaming() const noexcept { return _stream && _stream->streaming(); };
+    // The latest frame as the camera sent it (MJPEG only), and the size of the applied profile.
+    QByteArray latest_jpeg() const { return _stream ? _stream->latest_jpeg() : QByteArray(); }
+    QSize frame_size() const
+    {
+        return _applied_profile ? QSize(_applied_profile->width, _applied_profile->height) : QSize();
+    }
 
     void set_name(const QString &name);
     void set_cap(const QString &cap);

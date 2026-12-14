@@ -7,13 +7,21 @@
 #include <gst/gstutils.h>
 #include <spdlog/spdlog.h>
 
+#include <QCoreApplication>
+#include <QList>
 #include <QQuickWindow>
+#include <QTimer>
 #include <QRunnable>
 #include <cassert>
 #include <cstdint>
 #include <filesystem>
 
 namespace fs = std::filesystem;
+
+namespace
+{
+void finish_stream_start(Stream *stream);
+}
 
 struct FileTracker {
     std::string base_filepath;
@@ -378,6 +386,35 @@ static GstPadProbeReturn buffer_collector_probe(GstPad *, GstPadProbeInfo *info,
     return GST_PAD_PROBE_OK;
 }
 
+static GstPadProbeReturn keep_latest_jpeg(GstPad *, GstPadProbeInfo *info, gpointer user_data)
+{
+    if (auto buffer = GST_PAD_PROBE_INFO_BUFFER(info)) static_cast<Stream *>(user_data)->keep_jpeg(buffer);
+    return GST_PAD_PROBE_OK;
+}
+
+void Stream::keep_jpeg(GstBuffer *buffer)
+{
+    std::lock_guard<std::mutex> lock(_latest_jpeg_mutex);
+    gst_buffer_replace(&_latest_jpeg, buffer);
+}
+
+QByteArray Stream::latest_jpeg()
+{
+    GstBuffer *buffer = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(_latest_jpeg_mutex);
+        if (_latest_jpeg) buffer = gst_buffer_ref(_latest_jpeg);
+    }
+    if (!buffer) return {};
+    QByteArray bytes;
+    GstMapInfo map;
+    if (gst_buffer_map(buffer, &map, GST_MAP_READ)) {
+        bytes = QByteArray(reinterpret_cast<const char *>(map.data), qsizetype(map.size));
+        gst_buffer_unmap(buffer, &map);
+    }
+    gst_buffer_unref(buffer);
+    return bytes;
+}
 Stream::Stream(QQuickItem *video_item, int index, int port, QObject *parent)
     : QObject(parent),
       _pipeline(nullptr),
@@ -388,6 +425,10 @@ Stream::Stream(QQuickItem *video_item, int index, int port, QObject *parent)
       _streaming(false)
 {
 
+
+    connect(this, &Stream::status_changed, this, [this](bool streaming) {
+        if (streaming) finish_stream_start(this);
+    });
 
     // TODO: This callback prevent others windows from going blank when camera unplugged.
     connect(
@@ -479,6 +520,7 @@ bool Stream::init_pipeline(std::string_view pipeline_desc)
         gst_pad_add_probe(
             parser_srcpad, GST_PAD_PROBE_TYPE_BUFFER, parse_jpeg_metadata, &_safe_queue, nullptr
         );
+        gst_pad_add_probe(parser_srcpad, GST_PAD_PROBE_TYPE_BUFFER, keep_latest_jpeg, this, nullptr);
     } else if (std::string(factory_name) == "h265parse") {
         gst_pad_add_probe(
             parser_srcpad, GST_PAD_PROBE_TYPE_BUFFER, parse_h265_metadata, &_safe_queue, nullptr
@@ -543,8 +585,10 @@ void Stream::reset()
     }
     spdlog::info("Stream::reset()");
     set_streaming(false);
+    finish_stream_start(this);
 
     gst_element_set_state(GST_ELEMENT(_pipeline), GST_STATE_NULL);
+    keep_jpeg(nullptr);
 
     {
         std::lock_guard<std::mutex> lock(_pre_record_mutex);
@@ -588,17 +632,72 @@ void Stream::reset()
     _pipeline = nullptr;
 }
 
-bool Stream::start(std::string_view media_type)
+// Camera pipelines are started one at a time. When two video sinks show their first frame at
+// the same moment, the Intel D3D11 driver faults inside Present on Qt's render thread and the
+// app freezes or exits (seen with Qt 6.8 and qml6d3d11sink, about one launch in three with two
+// cameras). The next pipeline starts once the previous one has prerolled, or after a short wait
+// when it never does (camera unplugged, no video).
+namespace
 {
-    if (_pipeline) reset();
-    if (!init_pipeline(pipeline_desc(std::format("{}:{}", xvc::device_host(), _port), media_type))) return false;
+constexpr int start_wait_ms = 2500;
+constexpr int start_gap_ms = 300;
+QList<QPointer<Stream>> start_queue;
+Stream *starting = nullptr;
+quint64 start_generation = 0;
 
+void start_next_stream();
+
+void finish_stream_start(Stream *stream)
+{
+    start_queue.removeAll(QPointer<Stream>(stream));
+    if (starting != stream) return;
+    starting = nullptr;
+    ++start_generation;
+    QTimer::singleShot(start_gap_ms, qApp, [] { start_next_stream(); });
+}
+
+void start_next_stream()
+{
+    if (starting) return;
+    while (!start_queue.isEmpty()) {
+        const auto next = start_queue.takeFirst();
+        if (!next || !next->_pipeline) continue;
+        starting = next;
+        const auto generation = ++start_generation;
+        next->play();
+        QTimer::singleShot(start_wait_ms, qApp, [generation] {
+            if (generation == start_generation && starting) finish_stream_start(starting);
+        });
+        return;
+    }
+}
+} // namespace
+
+void Stream::play()
+{
+    if (!_pipeline || !_video_item) return;
     if (auto window = _video_item->window()) {
         window->scheduleRenderJob(
             new StartPipeline(_pipeline), QQuickWindow::BeforeSynchronizingStage
         );
         window->update();
     }
+}
+
+Stream::~Stream()
+{
+    finish_stream_start(this);
+    keep_jpeg(nullptr);
+}
+
+bool Stream::start(std::string_view media_type)
+{
+    if (_pipeline) reset();
+    if (!init_pipeline(pipeline_desc(std::format("{}:{}", xvc::device_host(), _port), media_type))) return false;
+
+    start_queue.removeAll(QPointer<Stream>(this));
+    start_queue.append(QPointer<Stream>(this));
+    start_next_stream();
     return true;
 }
 

@@ -15,13 +15,6 @@ QuickFrameSource::QuickFrameSource(CameraModel &cameras, QQuickWindow *window, Q
 {
 }
 
-bool QuickFrameSource::streaming(const QString &camera) const
-{
-    for (const CameraItem *item : _cameras.cameras())
-        if (item && item->stable_id() == camera) return item->streaming();
-    return false;
-}
-
 QQuickItem *QuickFrameSource::find_item(QQuickItem *root, const QString &name)
 {
     if (!root) return nullptr;
@@ -35,10 +28,7 @@ QQuickItem *QuickFrameSource::find_item(QQuickItem *root, const QString &name)
 QByteArray QuickFrameSource::encode(const QImage &image)
 {
     if (image.isNull()) return {};
-    QImage frame = image;
-    if (frame.width() > max_side || frame.height() > max_side)
-        frame = frame.scaled(max_side, max_side, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-    frame = frame.convertToFormat(QImage::Format_RGB888);
+    const QImage frame = image.convertToFormat(QImage::Format_RGB888);
     QByteArray bytes;
     QBuffer buffer(&bytes);
     if (!buffer.open(QIODevice::WriteOnly) || !frame.save(&buffer, "JPG", jpeg_quality)) return {};
@@ -53,7 +43,19 @@ void QuickFrameSource::drop(QQuickItemGrabResult *grab)
 
 void QuickFrameSource::grab(const QString &camera, std::function<void(QByteArray jpeg)> done)
 {
-    if (!_window || !streaming(camera)) {
+    const CameraItem *item = nullptr;
+    for (const CameraItem *candidate : _cameras.cameras())
+        if (candidate && candidate->stable_id() == camera) item = candidate;
+    if (!item || !item->streaming()) {
+        done(QByteArray());
+        return;
+    }
+    // MJPEG streams: the frame exactly as the camera sent it, whatever the tile size on screen.
+    if (const QByteArray jpeg = item->latest_jpeg(); !jpeg.isEmpty()) {
+        done(jpeg);
+        return;
+    }
+    if (!_window) {
         done(QByteArray());
         return;
     }
@@ -62,7 +64,8 @@ void QuickFrameSource::grab(const QString &camera, std::function<void(QByteArray
         done(QByteArray());
         return;
     }
-    const QSharedPointer<QQuickItemGrabResult> result = video->grabToImage();
+    // H.265 streams have no JPEG to hand out: render the tile at the camera's own resolution.
+    const QSharedPointer<QQuickItemGrabResult> result = video->grabToImage(item->frame_size());
     if (!result) {
         done(QByteArray());
         return;
