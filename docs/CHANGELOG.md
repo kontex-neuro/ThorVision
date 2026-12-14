@@ -6,6 +6,16 @@ The format is based on Keep a Changelog, and this project uses strict SemVer rel
 
 ## [Unreleased]
 
+### Added
+
+- **FrameLab** panel beside the camera settings: see what runs on each camera, run, switch or stop an analysis, and set the analysis area on the video.
+- **FrameLab tools** (View menu): describe a task for your agent, manage saved analyses, and see what your agent did.
+- AI agents now reach the device through ThorVision Desktop. Run, switch, stop and delete requested by an agent wait for your confirmation in Desktop.
+
+### Fixed
+
+- Camera streams start one at a time, which avoids a freeze at start on some graphics drivers.
+
 ## [v1.3.2]
 
 ### Changed
