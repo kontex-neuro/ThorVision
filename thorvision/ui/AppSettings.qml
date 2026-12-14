@@ -14,4 +14,6 @@ QtObject {
 
     property int selected_preview_index: 1
     property bool camera_settings_visible: true
+    // FrameLab panel shown (only ever visible while FrameLab is connected).
+    property bool framelab_visible: true
 }

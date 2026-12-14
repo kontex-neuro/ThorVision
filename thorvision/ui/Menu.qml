@@ -6,6 +6,47 @@ import QtQuick.Dialogs
 import App.Theme 0.1
 
 MenuBar {
+    id: menu_bar
+
+    // "View" menu with the "FrameLab" panel toggle: only in the menu bar while FrameLab is
+    // connected, so the menu bar of a device without FrameLab is unchanged. Declared as a
+    // property so it is not added by default; inserted after "File" and taken out again by
+    // sync_framelab_menu().
+    property bool framelab_menu_shown: false
+    property Menu framelab_menu: Menu {
+        title: qsTr("&View")
+
+        Action {
+            text: qsTr("Frame&Lab")
+            checkable: true
+            checked: AppSettings.framelab_visible
+            onTriggered: {
+                AppSettings.framelab_visible = checked;
+                // Keep following the setting (the panel also opens by itself).
+                checked = Qt.binding(() => AppSettings.framelab_visible);
+            }
+        }
+    }
+
+    function sync_framelab_menu() {
+        if (FrameLab.connected && !framelab_menu_shown) {
+            menu_bar.insertMenu(1, framelab_menu);
+            framelab_menu_shown = true;
+        } else if (!FrameLab.connected && framelab_menu_shown) {
+            menu_bar.takeMenu(1);
+            framelab_menu_shown = false;
+        }
+    }
+
+    Component.onCompleted: sync_framelab_menu()
+
+    Connections {
+        target: FrameLab
+        function onConnection_changed() {
+            menu_bar.sync_framelab_menu();
+        }
+    }
+
     Menu {
         title: qsTr("&File")
 

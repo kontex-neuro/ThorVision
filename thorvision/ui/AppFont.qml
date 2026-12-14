@@ -100,4 +100,42 @@ QtObject {
             pixelSize: 15,
             letterSpacing: 1.13
         })
+
+    // FrameLab panel
+    readonly property font framelab_camera: ({
+            family: helvetica,
+            weight: Font.Normal,
+            pixelSize: 18,
+            letterSpacing: 1.35
+        })
+    readonly property font framelab_title: ({
+            family: helvetica,
+            weight: Font.Bold,
+            pixelSize: 14,
+            letterSpacing: 0.4
+        })
+    readonly property font framelab_text: ({
+            family: helvetica,
+            weight: Font.Light,
+            pixelSize: 13,
+            letterSpacing: 0.33
+        })
+    readonly property font framelab_small: ({
+            family: helvetica,
+            weight: Font.Light,
+            pixelSize: 12,
+            letterSpacing: 0.3
+        })
+    readonly property font framelab_label: ({
+            family: helvetica,
+            weight: Font.Normal,
+            pixelSize: 11,
+            letterSpacing: 0.8
+        })
+    readonly property font framelab_button: ({
+            family: helvetica,
+            weight: Font.Normal,
+            pixelSize: 13,
+            letterSpacing: 0.33
+        })
 }

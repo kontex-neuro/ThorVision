@@ -34,6 +34,12 @@ set(qml_files
     ui/UpdateProgress.qml
     ui/UpdateLogView.qml
     ui/UpdateBadge.qml
+    ui/FrameLabPanel.qml
+    ui/FrameLabButton.qml
+    ui/FrameLabReading.qml
+    ui/FrameLabProblemCard.qml
+    ui/FrameLabConfirmCard.qml
+    ui/FrameLabAnalysisOption.qml
 )
 set(qml_singletons
     ui/AppSettings.qml

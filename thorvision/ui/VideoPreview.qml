@@ -16,6 +16,19 @@ Item {
     property string codec: camera ? camera.codec : ""
     property string xdaq_time: camera ? camera.xdaq_timestamp : ""
 
+    // FrameLab: device camera id, whether an analysis runs on it, and which video the tile shows.
+    // The raw video is the default; the processed preview is drawn over it when chosen.
+    property string stable_id: camera ? camera.stable_id : ""
+    readonly property bool analysis_running: {
+        if (!FrameLab.connected || preview.stable_id === "")
+            return false;
+        const cameras = FrameLab.state.cameras;
+        const entry = cameras ? cameras[preview.stable_id] : undefined;
+        return !!(entry && entry.active && entry.run && entry.run.state === "running");
+    }
+    property bool show_processed: false
+    readonly property bool processed_shown: show_processed && analysis_running
+
     Rectangle {
         id: video_container
 
@@ -25,10 +38,44 @@ Item {
         border.width: 3
 
         Loader {
+            id: video_loader
             objectName: "loader"
             anchors.fill: parent
             anchors.margins: video_container.border.width
             source: Qt.platform.os === "windows" ? "D3D11GstVideoItem.qml" : "GLGstVideoItem.qml"
+        }
+
+        // The gateway's frame source finds the video item by this name (QuickFrameSource).
+        Binding {
+            target: video_loader.item
+            property: "objectName"
+            value: "framelab_video_" + preview.stable_id
+            when: video_loader.item !== null && preview.stable_id !== ""
+        }
+
+        ProcessedPreviewItem {
+            id: processed
+            anchors.fill: parent
+            anchors.margins: video_container.border.width
+            visible: preview.processed_shown
+            camera: preview.stable_id
+
+            Rectangle {
+                visible: !processed.fresh
+                anchors.centerIn: parent
+                width: stale_text.implicitWidth + 24
+                height: stale_text.implicitHeight + 12
+                radius: 2
+                color: Colour.framelab_overlay
+
+                Text {
+                    id: stale_text
+                    anchors.centerIn: parent
+                    text: qsTr("Processed video is not updating")
+                    font: AppFont.camera_settings_info
+                    color: Colour.text
+                }
+            }
         }
 
         MouseArea {
@@ -54,6 +101,52 @@ Item {
         elide: Text.ElideRight
         maximumLineCount: 1
         width: 270
+    }
+
+    // Raw / processed video toggle, only while an analysis runs on this camera.
+    Rectangle {
+        id: processed_button
+
+        visible: preview.analysis_running
+        width: processed_label.implicitWidth + 16
+        height: 18
+        radius: 9
+
+        color: preview.show_processed || processed_mousearea.containsMouse ? Colour.accent : Colour.spacer
+        border.color: processed_button.activeFocus ? Colour.framelab_focus : Colour.text
+        border.width: processed_button.activeFocus ? 2 : 1
+
+        anchors.top: parent.top
+        anchors.topMargin: 15
+        anchors.right: info_button.left
+        anchors.rightMargin: 8
+
+        activeFocusOnTab: true
+        Accessible.role: Accessible.Button
+        Accessible.name: preview.show_processed ? qsTr("Show raw video") : qsTr("Show processed video")
+        Accessible.checkable: true
+        Accessible.checked: preview.show_processed
+        Accessible.onPressAction: preview.show_processed = !preview.show_processed
+
+        Keys.onSpacePressed: preview.show_processed = !preview.show_processed
+        Keys.onReturnPressed: preview.show_processed = !preview.show_processed
+        Keys.onEnterPressed: preview.show_processed = !preview.show_processed
+
+        Label {
+            id: processed_label
+            text: preview.show_processed ? qsTr("Processed") : qsTr("Raw")
+            anchors.centerIn: parent
+            color: "white"
+            font: AppFont.camera_settings_info
+        }
+
+        MouseArea {
+            id: processed_mousearea
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: preview.show_processed = !preview.show_processed
+        }
     }
 
     Rectangle {

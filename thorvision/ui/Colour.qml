@@ -75,4 +75,22 @@ QtObject {
     readonly property color update_badge_required: warn
     readonly property color log_background: background_3
     readonly property color log_text: "#c8c8c8"
+
+    // FrameLab panel
+    readonly property color framelab_panel: background_1
+    readonly property color framelab_panel_border: border_2
+    readonly property color framelab_card: background_3
+    readonly property color framelab_card_border: border_1
+    readonly property color framelab_subtle_text: border_3
+    readonly property color framelab_ok: success
+    readonly property color framelab_caution: "#d39b2a"
+    readonly property color framelab_error: "#e0566c"
+    readonly property color framelab_ready: accent1
+    readonly property color framelab_none: border_4
+    readonly property color framelab_button: background_4
+    readonly property color framelab_button_primary: accent1
+    readonly property color framelab_button_border: border_3
+    readonly property color framelab_focus: background_6
+    readonly property color framelab_selected: background_2
+    readonly property color framelab_overlay: "#b3000000"
 }

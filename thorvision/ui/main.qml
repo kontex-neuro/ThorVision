@@ -132,6 +132,18 @@ ApplicationWindow {
                 Layout.preferredWidth: AppSettings.camera_settings_visible ? 265 : 0
                 Layout.fillHeight: true
             }
+
+            // FrameLab: only on devices with FrameLab connected; otherwise zero width and
+            // Desktop looks as before.
+            FrameLabPanel {
+                readonly property bool shown: FrameLab.connected && AppSettings.framelab_visible
+
+                visible: shown
+                Layout.preferredWidth: shown ? 380 : 0
+                Layout.minimumWidth: shown ? 380 : 0
+                Layout.maximumWidth: shown ? 380 : 0
+                Layout.fillHeight: true
+            }
         }
     }
 
