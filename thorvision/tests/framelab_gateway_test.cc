@@ -13,10 +13,16 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
+#include <QTimer>
+#include <QWebSocket>
+#include <QWebSocketServer>
+#include <cmath>
 #include <cstdio>
 #include <functional>
+#include <nlohmann/json.hpp>
 
 #include "../src/gateway/AgentActivity.h"
+#include "../src/gateway/DesktopStore.h"
 #include "../src/gateway/GatewayPolicy.h"
 #include "../src/gateway/GatewayServer.h"
 #include "../src/gateway/Proposals.h"
@@ -94,6 +100,8 @@ QString kind_name(P::Kind kind)
         return QStringLiteral("Human");
     case P::Kind::Local:
         return QStringLiteral("Local");
+    case P::Kind::Relay:
+        return QStringLiteral("Relay");
     }
     return {};
 }
@@ -155,6 +163,9 @@ void policy_table()
         {"POST", "/framelab/v1/cleanup/execute", "", json, 20, P::Kind::Human, "/framelab/v1/cleanup/execute"},
         {"GET", "/desktop/v1/status", "", "", 0, P::Kind::Local, ""},
         {"GET", "/desktop/v1/proposals/" + proposal_id, "", "", 0, P::Kind::Local, ""},
+        {"GET", "/desktop/v1/cameras/cam0/region", "", "", 0, P::Kind::Local, ""},
+        {"GET", "/desktop/v1/cameras/cam0/frame", "", "", 0, P::Kind::Local, ""},
+        {"POST", "/desktop/v1/focus", "", "", 0, P::Kind::Local, ""},
     };
 
     for (const RouteCase &route : routes) {
@@ -306,7 +317,7 @@ void policy_table()
     expect_deny("GET proposal malformed id", make_request("GET", "/desktop/v1/proposals/XYZ"), snapshot,
                 "invalid_request", 400);
 
-    // Unlisted methods and paths, deferred routes (G2), refused streams.
+    // Unlisted methods and paths, WebSocket-only routes without an upgrade, refused streams.
     const QList<QPair<QString, QString>> unlisted = {
         {"GET", "/"},
         {"GET", "/framelab"},
@@ -332,10 +343,14 @@ void policy_table()
         {"GET", "/jpeg"},
         {"GET", "/framelab/v1/cameras/cam0/preview"},
         {"GET", "/framelab/v1/jobs/job1/proxy"},
+        {"GET", "/analytics/v1/cameras/cam0/preview"},
         {"GET", "/framelab/v1/events"},
-        {"GET", "/desktop/v1/cameras/cam0/region"},
-        {"GET", "/desktop/v1/cameras/cam0/frame"},
-        {"POST", "/desktop/v1/focus"},
+        {"PUT", "/desktop/v1/cameras/cam0/region"},
+        {"DELETE", "/desktop/v1/cameras/cam0/region"},
+        {"POST", "/desktop/v1/cameras/cam0/frame"},
+        {"GET", "/desktop/v1/cameras/cam0"},
+        {"GET", "/desktop/v1/cameras/cam0/region/x"},
+        {"GET", "/desktop/v1/focus"},
         {"POST", "/desktop/v1/status"},
         {"GET", "/desktop/v2/status"},
     };
@@ -343,18 +358,19 @@ void policy_table()
         expect_deny(entry.first + " " + entry.second + " unsupported", make_request(entry.first, entry.second), snapshot,
                     "unsupported_operation", 404);
 
-    // WebSocket upgrades: token in the query, routes deferred to G2.
+    // WebSocket upgrades: gateway token in the access_token query parameter (more in relay_policy).
     {
         P::Request ws = make_request("GET", "/framelab/v1/cameras/cam0/preview", "access_token=" + token);
         ws.websocket = true;
         ws.authorization.clear();
-        expect_deny("WS preview with access_token is unsupported (G2)", ws, snapshot, "unsupported_operation", 404);
+        expect("WS preview with access_token is relayed", P::decide(ws, snapshot), P::Kind::Relay);
         ws.query.clear();
         expect_deny("WS preview without token is unauthorized", ws, snapshot, "unauthorized", 401);
         ws = make_request("GET", "/framelab/v1/jobs/job1/proxy", "token=" + token);
         ws.websocket = true;
         ws.authorization.clear();
-        expect_deny("WS job proxy with token is unsupported (G2)", ws, snapshot, "unsupported_operation", 404);
+        expect_deny("WS job proxy with the gateway token as `token` is unauthorized", ws, snapshot, "unauthorized",
+                    401);
         ws = make_request("GET", "/cameras", "access_token=" + token);
         ws.websocket = true;
         expect_deny("WS on an HTTP route is unsupported", ws, snapshot, "unsupported_operation", 404);
@@ -467,6 +483,390 @@ void body_validation()
         expect_body(name + " array", route, "[]", false);
         expect_body(name + " not JSON", route, "go", false);
     }
+
+    expect_body("focus empty body", R::DesktopFocus, "", true);
+    expect_body("focus empty object", R::DesktopFocus, "{}", true);
+    expect_body("focus with camera", R::DesktopFocus, R"({"camera":"cam0"})", true);
+    check(P::validate_body(R::DesktopFocus, R"({"camera":"cam 1"})").camera == "cam 1",
+          "focus body yields the camera");
+    check(P::validate_body(R::DesktopFocus, "").camera.isEmpty(), "focus without a body names no camera");
+    expect_body("focus unknown key", R::DesktopFocus, R"({"camera":"cam0","x":1})", false);
+    expect_body("focus only an unknown key", R::DesktopFocus, R"({"window":"main"})", false);
+    expect_body("focus numeric camera", R::DesktopFocus, R"({"camera":1})", false);
+    expect_body("focus empty camera", R::DesktopFocus, R"({"camera":""})", false);
+    expect_body("focus array", R::DesktopFocus, "[]", false);
+    expect_body("focus not JSON", R::DesktopFocus, "cam0", false);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Policy for the G2 routes: relays and Desktop camera routes
+
+P::Request ws_request(const QString &path, const QString &query)
+{
+    P::Request request = make_request("GET", path, query);
+    request.websocket = true;
+    request.authorization.clear();
+    return request;
+}
+
+void relay_policy()
+{
+    std::printf("-- relay and desktop route policy\n");
+    const P::Snapshot snapshot = connected_snapshot();
+    P::Snapshot disconnected = snapshot;
+    disconnected.connected = false;
+    const QString access = QStringLiteral("access_token=") + token;
+    const QString wrong = QStringLiteral("access_token=") + QStringLiteral("cd").repeated(32);
+
+    // Preview.
+    const QString preview = QStringLiteral("/framelab/v1/cameras/cam0/preview");
+    P::Decision decision = P::decide(ws_request(preview, access), snapshot);
+    expect("WS preview accepted", decision, P::Kind::Relay);
+    check(decision.route == P::Route::Preview && decision.camera == "cam0" &&
+              decision.device_path == "/framelab/v1/cameras/cam0/preview",
+          "WS preview relays to the same path without access_token [got " + decision.device_path + "]");
+    decision = P::decide(ws_request("/analytics/v1/cameras/cam0/preview", access), snapshot);
+    check(decision.kind == P::Kind::Relay && decision.device_path == "/framelab/v1/cameras/cam0/preview",
+          "WS preview /analytics alias relays with the device prefix");
+    P::Snapshot legacy = snapshot;
+    legacy.device_prefix = QStringLiteral("/analytics");
+    check(P::decide(ws_request(preview, access), legacy).device_path == "/analytics/v1/cameras/cam0/preview",
+          "WS preview to a legacy /analytics device");
+    decision = P::decide(ws_request("/framelab/v1/cameras/cam%201/preview", access), snapshot);
+    check(decision.kind == P::Kind::Relay && decision.device_path == "/framelab/v1/cameras/cam%201/preview",
+          "WS preview camera id is decoded and re-encoded");
+    expect_deny("WS preview bad token", ws_request(preview, wrong), snapshot, "unauthorized", 401);
+    expect_deny("WS preview missing token", ws_request(preview, ""), snapshot, "unauthorized", 401);
+    expect_deny("WS preview gateway token as `token`", ws_request(preview, "token=" + token), snapshot,
+                "unauthorized", 401);
+    P::Request bad = ws_request(preview, access);
+    bad.has_origin = true;
+    expect_deny("WS preview Origin present", bad, snapshot, "unauthorized", 401);
+    bad = ws_request(preview, access);
+    bad.host = QStringLiteral("localhost:5000");
+    expect_deny("WS preview wrong Host", bad, snapshot, "unauthorized", 401);
+    bad = ws_request(preview, access);
+    bad.authorization = QStringLiteral("Bearer ") + token;
+    bad.query.clear();
+    expect_deny("WS preview with only a Bearer header", bad, snapshot, "unauthorized", 401);
+    expect_deny("WS preview extra query key", ws_request(preview, access + "&x=1"), snapshot, "invalid_request", 400);
+    expect_deny("WS preview with a device token", ws_request(preview, access + "&token=abc"), snapshot,
+                "invalid_request", 400);
+    expect_deny("WS preview repeated access_token", ws_request(preview, access + "&" + access), snapshot,
+                "invalid_request", 400);
+    expect_deny("WS preview unknown camera", ws_request("/framelab/v1/cameras/cam9/preview", access), snapshot,
+                "unknown_camera", 404);
+    expect_deny("WS preview disconnected", ws_request(preview, access), disconnected, "not_connected", 503);
+    P::Snapshot full = snapshot;
+    full.preview_relays = P::max_preview_relays - 1;
+    expect("WS preview below the limit", P::decide(ws_request(preview, access), full), P::Kind::Relay);
+    full.preview_relays = P::max_preview_relays;
+    expect_deny("WS fifth preview is busy", ws_request(preview, access), full, "busy", 409);
+
+    // Job proxy.
+    const QString proxy = QStringLiteral("/framelab/v1/jobs/job1/proxy");
+    const QString with_token = access + QStringLiteral("&token=dev-Token_1");
+    decision = P::decide(ws_request(proxy, with_token), snapshot);
+    expect("WS job proxy accepted", decision, P::Kind::Relay);
+    check(decision.route == P::Route::JobProxy && decision.id == "job1" &&
+              decision.device_path == "/framelab/v1/jobs/job1/proxy?token=dev-Token_1",
+          "WS job proxy passes token to the device [got " + decision.device_path + "]");
+    check(!decision.device_path.contains("access_token") && !decision.device_path.contains(token),
+          "WS job proxy never passes the gateway token on");
+    expect("WS job proxy parameters in any order",
+           P::decide(ws_request(proxy, QStringLiteral("token=abc&") + access), snapshot), P::Kind::Relay);
+    expect("WS job proxy 256-character token",
+           P::decide(ws_request(proxy, access + "&token=" + QString(256, QLatin1Char('a'))), snapshot),
+           P::Kind::Relay);
+    expect_deny("WS job proxy bad token", ws_request(proxy, wrong + "&token=abc"), snapshot, "unauthorized", 401);
+    bad = ws_request(proxy, with_token);
+    bad.has_origin = true;
+    expect_deny("WS job proxy Origin present", bad, snapshot, "unauthorized", 401);
+    bad = ws_request(proxy, with_token);
+    bad.host = QStringLiteral("127.0.0.1:5001");
+    expect_deny("WS job proxy wrong Host", bad, snapshot, "unauthorized", 401);
+    expect_deny("WS job proxy for a job not started through the gateway",
+                ws_request("/framelab/v1/jobs/other/proxy", with_token), snapshot, "unsupported_operation", 404);
+    expect_deny("WS job proxy malformed job id", ws_request("/framelab/v1/jobs/a%20b/proxy", with_token), snapshot,
+                "invalid_request", 400);
+    expect_deny("WS job proxy missing token", ws_request(proxy, access), snapshot, "invalid_request", 400);
+    expect_deny("WS job proxy empty token", ws_request(proxy, access + "&token="), snapshot, "invalid_request", 400);
+    expect_deny("WS job proxy token without value", ws_request(proxy, access + "&token"), snapshot,
+                "invalid_request", 400);
+    expect_deny("WS job proxy token with an encoded slash", ws_request(proxy, access + "&token=a%2Fb"), snapshot,
+                "invalid_request", 400);
+    expect_deny("WS job proxy token with a dot", ws_request(proxy, access + "&token=a.b"), snapshot,
+                "invalid_request", 400);
+    expect_deny("WS job proxy 257-character token",
+                ws_request(proxy, access + "&token=" + QString(257, QLatin1Char('a'))), snapshot, "invalid_request",
+                400);
+    expect_deny("WS job proxy repeated token", ws_request(proxy, with_token + "&token=abc"), snapshot,
+                "invalid_request", 400);
+    expect_deny("WS job proxy extra query key", ws_request(proxy, with_token + "&x=1"), snapshot, "invalid_request",
+                400);
+    expect_deny("WS job proxy disconnected", ws_request(proxy, with_token), disconnected, "not_connected", 503);
+    P::Snapshot open = snapshot;
+    open.proxy_jobs = {QStringLiteral("job1")};
+    expect_deny("WS second job proxy for the same job is busy", ws_request(proxy, with_token), open, "busy", 409);
+    open.gateway_jobs.append(QStringLiteral("job2"));
+    expect("WS job proxy for another job is not busy",
+           P::decide(ws_request("/framelab/v1/jobs/job2/proxy", with_token), open), P::Kind::Relay);
+
+    // Desktop camera routes.
+    for (const QString &leaf : {QStringLiteral("region"), QStringLiteral("frame")}) {
+        const QString path = QStringLiteral("/desktop/v1/cameras/%1/") + leaf;
+        decision = P::decide(make_request("GET", path.arg("cam%201")), snapshot);
+        check(decision.kind == P::Kind::Local && decision.camera == "cam 1" &&
+                  (leaf == "region" ? decision.route == P::Route::DesktopRegion
+                                    : decision.route == P::Route::DesktopFrame),
+              "GET " + leaf + " decodes the camera id");
+        expect_deny("GET " + leaf + " unknown camera", make_request("GET", path.arg("cam9")), snapshot,
+                    "unknown_camera", 404);
+        P::Request ws = ws_request(path.arg("cam0"), access);
+        expect_deny("WS on GET " + leaf + " is unsupported", ws, snapshot, "unsupported_operation", 404);
+    }
+    expect("POST focus with a JSON body",
+           P::decide(make_request("POST", "/desktop/v1/focus", "", "application/json", 20), snapshot),
+           P::Kind::Local);
+    expect_deny("POST focus wrong content type",
+                make_request("POST", "/desktop/v1/focus", "", "text/plain", 20), snapshot, "invalid_request", 400);
+    expect_deny("POST focus oversized body",
+                make_request("POST", "/desktop/v1/focus", "", "application/json", P::json_limit + 1), snapshot,
+                "payload_too_large", 413);
+}
+
+// ---------------------------------------------------------------------------------------------
+// validate_region (camera-region.ts regionGeometry)
+
+void expect_region(const QString &name, const char *geometry, const QString &message)
+{
+    const QString got = validate_region(nlohmann::json::parse(geometry));
+    const bool good = message.isEmpty() ? got.isEmpty() : got.contains(message);
+    check(good, name + (good ? QString() : QStringLiteral(" [got \"") + got + "\"]"));
+}
+
+std::string ring(int count)
+{
+    // Convex polygon with `count` vertices around the image centre.
+    nlohmann::json points = nlohmann::json::array();
+    for (int i = 0; i < count; ++i) {
+        const double angle = 2.0 * 3.14159265358979323846 * i / count;
+        points.push_back({0.5 + 0.4 * std::cos(angle), 0.5 + 0.4 * std::sin(angle)});
+    }
+    nlohmann::json polygon = {{"kind", "polygon"}, {"source", {1920, 1080}}, {"points", points}};
+    return polygon.dump();
+}
+
+void region_validation()
+{
+    std::printf("-- region validation\n");
+    const QString circle_format = QStringLiteral("Draw a circle in the current source format.");
+    const QString inside = QStringLiteral("Keep the entire circle inside the image.");
+    const QString distinct = QStringLiteral("Choose distinct vertices enclosing an area.");
+    const QString crossing = QStringLiteral("Trace the polygon in order without crossing its edges.");
+
+    // Circle.
+    {
+        nlohmann::json circle = {{"kind", "circle"}, {"source", {1920, 1080}}, {"center", {0.5, 0.5}},
+                                 {"radiusX", 0.1}, {"radiusY", 192.0 / 1080.0}};
+        check(validate_region(circle).isEmpty(), "circle in 16:9 source pixels accepted");
+    }
+    expect_region("square-source circle accepted",
+                  R"({"kind":"circle","source":[1000,1000],"center":[0.5,0.5],"radiusX":0.2,"radiusY":0.2})", "");
+    expect_region("circle touching the edges accepted",
+                  R"({"kind":"circle","source":[1000,1000],"center":[0.5,0.5],"radiusX":0.5,"radiusY":0.5})", "");
+    expect_region("ellipse in source pixels refused",
+                  R"({"kind":"circle","source":[1920,1080],"center":[0.5,0.5],"radiusX":0.1,"radiusY":0.1})",
+                  circle_format);
+    expect_region("circle outside the image refused",
+                  R"({"kind":"circle","source":[1000,1000],"center":[0.1,0.5],"radiusX":0.2,"radiusY":0.2})", inside);
+    expect_region("circle over the bottom edge refused",
+                  R"({"kind":"circle","source":[1000,1000],"center":[0.5,0.9],"radiusX":0.2,"radiusY":0.2})", inside);
+    expect_region("circle zero radius refused",
+                  R"({"kind":"circle","source":[1000,1000],"center":[0.5,0.5],"radiusX":0,"radiusY":0})", "radiusX");
+    expect_region("circle center outside 0..1 refused",
+                  R"({"kind":"circle","source":[1000,1000],"center":[1.5,0.5],"radiusX":0.1,"radiusY":0.1})",
+                  "center");
+    expect_region("circle missing radiusY refused",
+                  R"({"kind":"circle","source":[1000,1000],"center":[0.5,0.5],"radiusX":0.1})", "Missing");
+    expect_region("circle unknown key refused",
+                  R"({"kind":"circle","source":[1000,1000],"center":[0.5,0.5],"radiusX":0.1,"radiusY":0.1,"label":"a"})",
+                  "Unknown field");
+
+    // Source.
+    expect_region("fractional source refused",
+                  R"({"kind":"circle","source":[1920.5,1080],"center":[0.5,0.5],"radiusX":0.1,"radiusY":0.1})",
+                  "source");
+    expect_region("zero source refused",
+                  R"({"kind":"polygon","source":[0,1080],"points":[[0.1,0.1],[0.9,0.1],[0.5,0.9]]})", "source");
+    expect_region("source over 65535 refused",
+                  R"({"kind":"polygon","source":[65536,1080],"points":[[0.1,0.1],[0.9,0.1],[0.5,0.9]]})", "source");
+    expect_region("source with three values refused",
+                  R"({"kind":"polygon","source":[1920,1080,3],"points":[[0.1,0.1],[0.9,0.1],[0.5,0.9]]})", "source");
+    expect_region("integral float source accepted",
+                  R"({"kind":"polygon","source":[1920.0,1080],"points":[[0.1,0.1],[0.9,0.1],[0.5,0.9]]})", "");
+
+    // Polygon.
+    expect_region("triangle accepted",
+                  R"({"kind":"polygon","source":[1920,1080],"points":[[0.1,0.1],[0.9,0.1],[0.5,0.9]]})", "");
+    expect_region("square accepted",
+                  R"({"kind":"polygon","source":[1920,1080],"points":[[0,0],[1,0],[1,1],[0,1]]})", "");
+    expect_region("concave polygon accepted",
+                  R"({"kind":"polygon","source":[1920,1080],"points":[[0.1,0.1],[0.9,0.1],[0.5,0.4],[0.9,0.9],[0.1,0.9]]})",
+                  "");
+    expect_region("64 points accepted", ring(64).c_str(), "");
+    expect_region("65 points refused", ring(65).c_str(), "3 to 64");
+    expect_region("2 points refused", R"({"kind":"polygon","source":[1920,1080],"points":[[0.1,0.1],[0.9,0.1]]})",
+                  "3 to 64");
+    expect_region("duplicate points refused",
+                  R"({"kind":"polygon","source":[1920,1080],"points":[[0.1,0.1],[0.9,0.1],[0.5,0.9],[0.1,0.1]]})",
+                  distinct);
+    expect_region("zero area refused",
+                  R"({"kind":"polygon","source":[1920,1080],"points":[[0.1,0.1],[0.5,0.5],[0.9,0.9]]})", distinct);
+    expect_region("self-crossing polygon refused",
+                  R"({"kind":"polygon","source":[1920,1080],"points":[[0.1,0.1],[0.9,0.9],[0.9,0.1],[0.2,0.8]]})",
+                  crossing);
+    expect_region("polygon touching itself refused",
+                  R"({"kind":"polygon","source":[1920,1080],"points":[[0.1,0.1],[0.9,0.1],[0.5,0.5],[0.9,0.9],[0.1,0.9],[0.5,0.5]]})",
+                  distinct);
+    expect_region("point outside 0..1 refused",
+                  R"({"kind":"polygon","source":[1920,1080],"points":[[0.1,0.1],[1.2,0.1],[0.5,0.9]]})", "point");
+    expect_region("negative coordinate refused",
+                  R"({"kind":"polygon","source":[1920,1080],"points":[[-0.1,0.1],[0.9,0.1],[0.5,0.9]]})", "point");
+    expect_region("point with three values refused",
+                  R"({"kind":"polygon","source":[1920,1080],"points":[[0.1,0.1,0],[0.9,0.1],[0.5,0.9]]})", "point");
+    expect_region("string coordinate refused",
+                  R"({"kind":"polygon","source":[1920,1080],"points":[["0.1",0.1],[0.9,0.1],[0.5,0.9]]})", "point");
+    expect_region("unknown kind refused",
+                  R"({"kind":"rectangle","source":[1920,1080],"points":[[0.1,0.1],[0.9,0.1],[0.5,0.9]]})", "kind");
+    expect_region("missing kind refused", R"({"source":[1920,1080],"points":[[0.1,0.1],[0.9,0.1],[0.5,0.9]]})",
+                  "kind");
+    expect_region("polygon unknown key refused",
+                  R"({"kind":"polygon","source":[1920,1080],"points":[[0.1,0.1],[0.9,0.1],[0.5,0.9]],"label":"a"})",
+                  "Unknown field");
+    expect_region("polygon with circle fields refused",
+                  R"({"kind":"polygon","source":[1920,1080],"points":[[0.1,0.1],[0.9,0.1],[0.5,0.9]],"radiusX":0.1})",
+                  "Unknown field");
+    expect_region("not an object refused", "[]", "object");
+}
+
+// ---------------------------------------------------------------------------------------------
+// DesktopStore
+
+QVariantMap circle_region()
+{
+    return {{"kind", "circle"},
+            {"source", QVariantList{1000, 1000}},
+            {"center", QVariantList{0.5, 0.5}},
+            {"radiusX", 0.2},
+            {"radiusY", 0.2}};
+}
+
+void store_test()
+{
+    std::printf("-- desktop store\n");
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("sub/framelab-store.json"));
+    QString first_id;
+    {
+        DesktopStore store(path);
+        check(store.region("cam0").isEmpty() && store.templates().isEmpty(), "a new store is empty");
+        QStringList changed;
+        QObject::connect(&store, &DesktopStore::region_changed, [&](const QString &camera) { changed.append(camera); });
+        int template_changes = 0;
+        QObject::connect(&store, &DesktopStore::templates_changed, [&] { ++template_changes; });
+
+        check(store.set_region("cam0", circle_region()).isEmpty(), "set_region accepts a valid circle");
+        check(changed == QStringList{"cam0"}, "region_changed is emitted once for the camera");
+        check(QFile::exists(path), "the store file is written on change (directory created)");
+        QVariantMap outside = circle_region();
+        outside.insert("center", QVariantList{0.1, 0.5});
+        check(store.set_region("cam0", outside) == "Keep the entire circle inside the image.",
+              "set_region returns the validation message");
+        check(store.region("cam0").value("center").toList().value(0).toDouble() == 0.5 && changed.size() == 1,
+              "an invalid region changes nothing");
+        QVariantMap triangle = {{"kind", "polygon"},
+                                {"source", QVariantList{1920, 1080}},
+                                {"points", QVariantList{QVariantList{0.1, 0.1}, QVariantList{0.9, 0.1},
+                                                        QVariantList{0.5, 0.9}}}};
+        check(store.set_region("cam 1", triangle).isEmpty(), "set_region accepts a polygon on another camera");
+        check(!store.set_region("", triangle).isEmpty(), "set_region refuses an empty camera");
+
+        first_id = store.save_template(QStringLiteral("  Count cells  "), QStringLiteral("Count the cells."));
+        check(!first_id.isEmpty() && store.templates().size() == 1 &&
+                  store.templates().value(0).toMap().value("name").toString() == "Count cells" &&
+                  store.templates().value(0).toMap().value("text").toString() == "Count the cells." &&
+                  store.templates().value(0).toMap().value("id").toString() == first_id,
+              "save_template stores {id, name, text} with a trimmed name");
+        check(template_changes == 1, "templates_changed on save");
+        check(store.save_template(QStringLiteral("count CELLS"), QStringLiteral("x")).isEmpty(),
+              "duplicate name ignoring case refused");
+        check(store.save_template(QStringLiteral("   "), QStringLiteral("x")).isEmpty(), "blank name refused");
+        check(store.save_template(QString(61, QLatin1Char('n')), QStringLiteral("x")).isEmpty(),
+              "61-character name refused");
+        check(store.save_template(QStringLiteral("Long text"), QString(16001, QLatin1Char('t'))).isEmpty(),
+              "16001-character text refused");
+        const QString second = store.save_template(QString(60, QLatin1Char('n')), QString(16000, QLatin1Char('t')));
+        check(!second.isEmpty(), "60-character name and 16000-character text accepted");
+        check(store.templates().size() == 2 && template_changes == 2, "refused saves change nothing");
+
+        check(store.rename_template(first_id, QStringLiteral("Measure area")), "rename_template");
+        check(store.rename_template(first_id, QStringLiteral("MEASURE AREA")), "rename to a case variant of itself");
+        check(!store.rename_template(second, QStringLiteral("measure area")), "rename to another template's name refused");
+        check(!store.rename_template(second, QString()), "rename to an empty name refused");
+        check(!store.rename_template(QStringLiteral("missing"), QStringLiteral("x")), "rename unknown id refused");
+        check(store.update_template(first_id, QStringLiteral("Measure the area.")), "update_template");
+        check(!store.update_template(first_id, QString(16001, QLatin1Char('t'))), "update over 16000 characters refused");
+        check(!store.update_template(QStringLiteral("missing"), QStringLiteral("x")), "update unknown id refused");
+        check(store.delete_template(second) && !store.delete_template(second), "delete_template once");
+        check(store.templates().size() == 1, "one template left");
+
+        for (int i = store.templates().size(); i < DesktopStore::max_templates; ++i)
+            store.save_template(QStringLiteral("Template %1").arg(i), QStringLiteral("t"));
+        check(store.templates().size() == DesktopStore::max_templates, "100 templates can be saved");
+        check(store.save_template(QStringLiteral("One more"), QStringLiteral("t")).isEmpty(),
+              "the 101st template is refused");
+        for (int i = 1; i < DesktopStore::max_templates; ++i)
+            store.delete_template(store.templates().value(1).toMap().value("id").toString());
+    }
+    {
+        DesktopStore store(path);
+        const QVariantMap region = store.region("cam0");
+        check(region.value("kind").toString() == "circle" && region.value("radiusX").toDouble() == 0.2 &&
+                  region.value("source").toList().value(0).toInt() == 1000,
+              "region survives a reload");
+        check(store.region("cam 1").value("points").toList().size() == 3, "second camera's region survives a reload");
+        const QVariantList templates = store.templates();
+        check(templates.size() == 1 && templates.value(0).toMap().value("id").toString() == first_id &&
+                  templates.value(0).toMap().value("name").toString() == "MEASURE AREA" &&
+                  templates.value(0).toMap().value("text").toString() == "Measure the area.",
+              "templates survive a reload");
+        QStringList changed;
+        QObject::connect(&store, &DesktopStore::region_changed, [&](const QString &camera) { changed.append(camera); });
+        store.clear_region("cam0");
+        store.clear_region("cam0");
+        check(changed == QStringList{"cam0"}, "clear_region emits once, and only when there was a region");
+    }
+    {
+        DesktopStore store(path);
+        check(store.region("cam0").isEmpty() && !store.region("cam 1").isEmpty(), "a cleared region stays cleared");
+    }
+    for (const QByteArray &content :
+         {QByteArray("not json"), QByteArray("[]"),
+          QByteArray(R"({"regions":{"cam0":{"kind":"circle","source":[1000,1000],"center":[0.1,0.5],"radiusX":0.2,"radiusY":0.2}}})"),
+          QByteArray(R"({"templates":[{"id":"a","name":"x","text":"t"},{"id":"b","name":"X","text":"t"}]})")}) {
+        QFile::remove(path + ".bad");
+        {
+            QFile file(path);
+            file.open(QIODevice::WriteOnly | QIODevice::Truncate);
+            file.write(content);
+        }
+        DesktopStore store(path);
+        QFile bad(path + ".bad");
+        check(store.region("cam0").isEmpty() && store.templates().isEmpty() && !QFile::exists(path) &&
+                  bad.open(QIODevice::ReadOnly) && bad.readAll() == content,
+              "an invalid store file is moved to .bad and the store starts empty: " + QString::fromUtf8(content.left(24)));
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -558,6 +958,7 @@ struct Reply {
     QByteArray body;
     QJsonObject json;
     bool transport_error = false;
+    QByteArray content_type;
 };
 
 Reply call(QNetworkAccessManager &client, const QString &method, const QString &url, const QByteArray &body = {},
@@ -573,6 +974,7 @@ Reply call(QNetworkAccessManager &client, const QString &method, const QString &
     result.status = status.toInt();
     result.body = reply->readAll();
     result.json = QJsonDocument::fromJson(result.body).object();
+    result.content_type = reply->rawHeader("Content-Type");
     reply->deleteLater();
     return result;
 }
@@ -784,6 +1186,359 @@ void server_test()
     gateway.stop();
     check(!gateway.running() && !QFile::exists(gateway.discovery_path()), "stop removes the discovery file");
 }
+
+// ---------------------------------------------------------------------------------------------
+// Desktop routes: region, frame, focus
+
+class FakeFrameSource : public FrameSource
+{
+public:
+    QByteArray bytes;
+    bool answer = true;
+    int calls = 0;
+    QString camera;
+    void grab(const QString &requested, std::function<void(QByteArray jpeg)> done) override
+    {
+        ++calls;
+        camera = requested;
+        if (answer) done(bytes);
+    }
+};
+
+void desktop_routes_test()
+{
+    std::printf("-- desktop routes\n");
+    QTemporaryDir dir;
+    DesktopStore store(dir.filePath(QStringLiteral("framelab-store.json")));
+    FakeGatewayDevice device;
+    device.url = QStringLiteral("http://127.0.0.1:9/framelab");  // local routes never reach the device
+    device.cameras = {QStringLiteral("cam0"), QStringLiteral("cam 1")};
+    Proposals proposals;
+    AgentActivity activity;
+    GatewayServer gateway(device, proposals, activity, QStringLiteral("9.9.9-test"), dir.path());
+    gateway.set_store(&store);
+    QStringList focused;
+    QObject::connect(&gateway, &GatewayServer::focus_requested, [&](const QString &camera) { focused.append(camera); });
+    QNetworkAccessManager client;
+    check(gateway.start(), "gateway starts for the desktop routes");
+    const QString base = gateway.url();
+    const QByteArray bearer = "Bearer " + gateway.token().toLatin1();
+    const QList<QPair<QByteArray, QByteArray>> auth = {{"Authorization", bearer}};
+    const QList<QPair<QByteArray, QByteArray>> json = {{"Authorization", bearer}, {"Content-Type", "application/json"}};
+
+    // Region.
+    Reply reply = call(client, "GET", base + "/desktop/v1/cameras/cam0/region", {}, auth);
+    check(reply.status == 200 && reply.json.value("camera").toString() == "cam0" && reply.json.contains("region") &&
+              reply.json.value("region").isNull(),
+          "region route answers null when the store holds none");
+    check(store.set_region("cam0", circle_region()).isEmpty(), "store holds a region for cam0");
+    reply = call(client, "GET", base + "/desktop/v1/cameras/cam0/region", {}, auth);
+    check(reply.status == 200 && reply.json.value("region").toObject() == store.region_json("cam0") &&
+              reply.json.value("region").toObject().value("kind").toString() == "circle",
+          "region route returns what the store holds");
+    reply = call(client, "GET", base + "/desktop/v1/cameras/cam%201/region", {}, auth);
+    check(reply.status == 200 && reply.json.value("camera").toString() == "cam 1" && reply.json.value("region").isNull(),
+          "region route for another camera");
+    reply = call(client, "GET", base + "/desktop/v1/cameras/cam9/region", {}, auth);
+    check(reply.status == 404 && reply.json.value("error").toString() == "unknown_camera",
+          "region route for an unknown camera is unknown_camera");
+    reply = call(client, "GET", base + "/desktop/v1/cameras/cam0/region", {}, {{"Authorization", "Bearer wrong"}});
+    check(reply.status == 401, "region route needs the token");
+
+    // Frame.
+    reply = call(client, "GET", base + "/desktop/v1/cameras/cam0/frame", {}, auth);
+    check(reply.status == 503 && reply.json.value("error").toString() == "frame_unavailable" &&
+              !reply.json.value("detail").toString().isEmpty(),
+          "frame route without a source is frame_unavailable 503");
+    FakeFrameSource frames;
+    frames.bytes = QByteArray::fromHex("ffd8ffe000104a46494600010100ffd9");
+    gateway.set_frame_source(&frames);
+    reply = call(client, "GET", base + "/desktop/v1/cameras/cam%201/frame", {}, auth);
+    check(reply.status == 200 && reply.body == frames.bytes && reply.content_type == "image/jpeg",
+          "frame route returns the source's bytes as image/jpeg");
+    check(frames.calls == 1 && frames.camera == "cam 1", "frame source is asked once for the decoded camera");
+    frames.bytes.clear();
+    reply = call(client, "GET", base + "/desktop/v1/cameras/cam0/frame", {}, auth);
+    check(reply.status == 503 && reply.json.value("error").toString() == "frame_unavailable",
+          "empty frame bytes are frame_unavailable");
+    frames.answer = false;
+    QElapsedTimer timer;
+    timer.start();
+    reply = call(client, "GET", base + "/desktop/v1/cameras/cam0/frame", {}, auth);
+    check(reply.status == 503 && reply.json.value("error").toString() == "frame_unavailable" &&
+              timer.elapsed() >= GatewayServer::frame_timeout_ms - 200 && timer.elapsed() < 8000,
+          "a frame source that never answers times out after 3 s with frame_unavailable");
+    const int before_unknown = frames.calls;
+    reply = call(client, "GET", base + "/desktop/v1/cameras/cam9/frame", {}, auth);
+    check(reply.status == 404 && reply.json.value("error").toString() == "unknown_camera" &&
+              frames.calls == before_unknown,
+          "frame route for an unknown camera does not ask the source");
+
+    // Focus.
+    reply = call(client, "POST", base + "/desktop/v1/focus", {}, auth);
+    check(reply.status == 200 && reply.json.value("ok").toBool(), "focus answers {\"ok\": true}");
+    check(focused == QStringList{QString()}, "focus emits focus_requested once, without a camera");
+    reply = call(client, "POST", base + "/desktop/v1/focus", R"({"camera":"cam 1"})", json);
+    check(reply.status == 200 && focused == QStringList({QString(), QStringLiteral("cam 1")}),
+          "focus with a camera emits focus_requested(camera) once");
+    reply = call(client, "POST", base + "/desktop/v1/focus", R"({"camera":"cam9"})", json);
+    check(reply.status == 404 && reply.json.value("error").toString() == "unknown_camera" && focused.size() == 2,
+          "focus on an unknown camera is unknown_camera and emits nothing");
+    reply = call(client, "POST", base + "/desktop/v1/focus", R"({"camera":"cam0","raise":true})", json);
+    check(reply.status == 400 && reply.json.value("error").toString() == "invalid_request" && focused.size() == 2,
+          "focus with an unknown key is invalid_request and emits nothing");
+    reply = call(client, "POST", base + "/desktop/v1/focus?camera=cam0", {}, auth);
+    check(reply.status == 400 && focused.size() == 2, "focus with a query is invalid_request");
+
+    gateway.stop();
+    gateway.set_frame_source(nullptr);
+}
+
+// ---------------------------------------------------------------------------------------------
+// WebSocket relays against a fake device (HTTP and WebSocket on one port)
+
+// Opens `url` and waits until the socket is connected or has failed. Returns true if connected.
+bool try_open(QWebSocket &socket, const QString &url)
+{
+    bool failed = false;
+    const auto a = QObject::connect(&socket, &QWebSocket::errorOccurred, [&] { failed = true; });
+    const auto b = QObject::connect(&socket, &QWebSocket::disconnected, [&] { failed = true; });
+    socket.open(QUrl(url));
+    wait_for([&] { return failed || socket.state() == QAbstractSocket::ConnectedState; }, 5000);
+    QObject::disconnect(a);
+    QObject::disconnect(b);
+    return !failed && socket.state() == QAbstractSocket::ConnectedState;
+}
+
+void relay_test()
+{
+    std::printf("-- websocket relays with a fake device\n");
+    QTcpServer fake;
+    check(fake.listen(QHostAddress::LocalHost, 0), "fake device listens");
+    if (!fake.isListening()) return;
+    QWebSocketServer device_ws(QStringLiteral("fake-device"), QWebSocketServer::NonSecureMode);
+    QList<QWebSocket *> device_sockets;
+    QStringList device_targets;      // path?query of every device WebSocket
+    QList<QByteArray> device_received;  // "T:" text or "B:" binary messages from the gateway
+    int http_requests = 0;
+
+    QObject::connect(&device_ws, &QWebSocketServer::newConnection, [&] {
+        while (device_ws.hasPendingConnections()) {
+            QWebSocket *socket = device_ws.nextPendingConnection();
+            const QUrl url = socket->requestUrl();
+            device_targets.append(url.path(QUrl::FullyEncoded) +
+                                  (url.hasQuery() ? QStringLiteral("?") + url.query(QUrl::FullyEncoded) : QString()));
+            device_sockets.append(socket);
+            QObject::connect(socket, &QWebSocket::textMessageReceived,
+                             [&](const QString &message) { device_received.append("T:" + message.toUtf8()); });
+            QObject::connect(socket, &QWebSocket::binaryMessageReceived,
+                             [&](const QByteArray &message) { device_received.append("B:" + message); });
+        }
+    });
+    QObject::connect(&fake, &QTcpServer::newConnection, [&] {
+        while (fake.hasPendingConnections()) {
+            QTcpSocket *socket = fake.nextPendingConnection();
+            QObject::connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
+                const QByteArray pending = socket->peek(socket->bytesAvailable());
+                const qsizetype end = pending.indexOf("\r\n\r\n");
+                if (end < 0) return;
+                const QByteArray head = pending.left(end);
+                if (head.toLower().contains("upgrade: websocket")) {
+                    // Hand the untouched handshake to the WebSocket server.
+                    QObject::disconnect(socket, &QTcpSocket::readyRead, nullptr, nullptr);
+                    device_ws.handleConnection(socket);
+                    QTimer::singleShot(0, socket, [socket] {
+                        if (socket->bytesAvailable() > 0) emit socket->readyRead();
+                    });
+                    return;
+                }
+                qint64 length = 0;
+                for (const QByteArray &line : head.split('\n')) {
+                    const QByteArray lower = line.trimmed().toLower();
+                    if (lower.startsWith("content-length:")) length = lower.mid(15).trimmed().toLongLong();
+                }
+                if (pending.size() < end + 4 + length) return;
+                socket->read(end + 4 + length);
+                ++http_requests;
+                const QList<QByteArray> first = head.left(head.indexOf("\r\n")).split(' ');
+                int status = 404;
+                QByteArray body = R"({"error":"not found"})";
+                if (first.value(0) == "POST" && first.value(1).endsWith("/prepare")) {
+                    status = 200;
+                    body = R"({"id":"job1","state":"running","proxy_token":"devtok_1"})";
+                } else if (first.value(0) == "GET" && first.value(1) == "/framelab/v1/jobs/job1") {
+                    status = 200;
+                    body = R"({"id":"job1","state":"running"})";
+                }
+                QObject::connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+                socket->write("HTTP/1.1 " + QByteArray::number(status) +
+                              " X\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: " +
+                              QByteArray::number(body.size()) + "\r\n\r\n" + body);
+                socket->disconnectFromHost();
+            });
+        }
+    });
+
+    QTemporaryDir dir;
+    FakeGatewayDevice device;
+    device.url = QStringLiteral("http://127.0.0.1:%1/framelab").arg(fake.serverPort());
+    device.cameras = {QStringLiteral("cam0"), QStringLiteral("cam 1")};
+    Proposals proposals;
+    AgentActivity activity;
+    GatewayServer gateway(device, proposals, activity, QStringLiteral("9.9.9-test"), dir.path());
+    QNetworkAccessManager client;
+    check(gateway.start(), "gateway starts for the relays");
+    const QString ws_base = QStringLiteral("ws://127.0.0.1:%1").arg(gateway.port());
+    const QString access = QStringLiteral("access_token=") + gateway.token();
+    const QString preview_url = ws_base + "/framelab/v1/cameras/cam0/preview?" + access;
+
+    // Refused upgrades reach nobody.
+    {
+        QWebSocket refused;
+        check(!try_open(refused, ws_base + "/framelab/v1/cameras/cam0/preview?access_token=wrong"),
+              "WS preview with a wrong access_token is refused");
+        QWebSocket unknown;
+        check(!try_open(unknown, ws_base + "/framelab/v1/cameras/cam9/preview?" + access),
+              "WS preview of an unknown camera is refused");
+        QWebSocket not_started;
+        check(!try_open(not_started, ws_base + "/framelab/v1/jobs/job1/proxy?" + access + "&token=devtok_1"),
+              "WS job proxy before the job was started through the gateway is refused");
+        QWebSocket on_http;
+        check(!try_open(on_http, ws_base + "/cameras?" + access), "WS on an HTTP route is refused");
+        settle(300);
+        check(device_targets.isEmpty() && http_requests == 0, "refused upgrades cause zero device connections");
+    }
+
+    // Preview: device -> agent unchanged, agent -> device dropped, device close closes the agent.
+    {
+        const int rows = activity.rowCount();
+        QWebSocket agent;
+        QList<QByteArray> got;
+        QObject::connect(&agent, &QWebSocket::binaryMessageReceived, [&](const QByteArray &m) { got.append("B:" + m); });
+        QObject::connect(&agent, &QWebSocket::textMessageReceived,
+                         [&](const QString &m) { got.append("T:" + m.toUtf8()); });
+        check(try_open(agent, preview_url), "WS preview upgrade accepted");
+        check(wait_for([&] { return device_sockets.size() == 1; }, 5000), "the gateway opens one device WebSocket");
+        check(device_targets.value(0) == "/framelab/v1/cameras/cam0/preview",
+              "device preview path has no gateway token [got " + device_targets.value(0) + "]");
+        QWebSocket *device_side = device_sockets.value(0);
+        QByteArray frame("TVP1");
+        const QByteArray header = R"({"camera":"cam0","sequence":7})";
+        const quint32 size = static_cast<quint32>(header.size());
+        for (int i = 0; i < 4; ++i) frame.append(static_cast<char>((size >> (8 * i)) & 0xff));
+        frame.append(header);
+        frame.append(QByteArray::fromHex("ffd8ffe00010004a00ffd9"));
+        if (device_side) {
+            device_side->sendBinaryMessage(frame);
+            device_side->sendTextMessage(QStringLiteral("{\"status\":\"stale\"}"));
+        }
+        check(wait_for([&] { return got.size() == 2; }, 5000) && got.value(0) == "B:" + frame &&
+                  got.value(1) == "T:{\"status\":\"stale\"}",
+              "device binary and text messages reach the agent unchanged");
+        agent.sendTextMessage(QStringLiteral("{\"type\":\"ping\"}"));
+        agent.sendBinaryMessage("agent bytes");
+        settle(300);
+        check(device_received.isEmpty(), "agent messages on the preview never reach the device");
+        bool agent_closed = false;
+        QObject::connect(&agent, &QWebSocket::disconnected, [&] { agent_closed = true; });
+        if (device_side) device_side->close();
+        check(wait_for([&] { return agent_closed; }, 5000), "closing the device side closes the agent side");
+        check(activity.rowCount() == rows + 1 &&
+                  activity.data(activity.index(0), AgentActivity::MethodRole).toString() == "WS" &&
+                  activity.data(activity.index(0), AgentActivity::PathRole).toString() ==
+                      "/framelab/v1/cameras/cam0/preview",
+              "one activity row per upgrade, not per message");
+    }
+
+    // At most 4 previews at once; closing the agent side closes the device side.
+    {
+        settle(200);
+        const qsizetype first = device_sockets.size();
+        QList<QWebSocket *> agents;
+        bool all_open = true;
+        for (int i = 0; i < GatewayPolicy::max_preview_relays; ++i) {
+            auto *agent = new QWebSocket();
+            agents.append(agent);
+            all_open = try_open(*agent, preview_url) && all_open;
+        }
+        check(all_open, "4 previews can be open at once");
+        check(wait_for([&] { return device_sockets.size() == first + 4; }, 5000), "each preview has its device socket");
+        QWebSocket fifth;
+        check(!try_open(fifth, preview_url), "a fifth preview is busy");
+        settle(200);
+        check(device_sockets.size() == first + 4, "the refused fifth preview opens no device socket");
+        int device_closed = 0;
+        QObject guard;  // ends these connections with the block
+        for (qsizetype i = first; i < device_sockets.size(); ++i)
+            QObject::connect(device_sockets[i], &QWebSocket::disconnected, &guard, [&] { ++device_closed; });
+        agents.value(0)->close();
+        check(wait_for([&] { return device_closed > 0; }, 5000), "closing the agent side closes the device side");
+        settle(200);
+        check(device_closed == 1, "only that relay's device socket is closed");
+        for (QWebSocket *agent : agents) {
+            agent->close();
+            agent->deleteLater();
+        }
+        settle(300);
+        QWebSocket again;
+        check(try_open(again, preview_url), "a preview can open again once others closed");
+        again.close();
+        settle(200);
+    }
+
+    // Job proxy.
+    {
+        const QByteArray bearer = "Bearer " + gateway.token().toLatin1();
+        Reply reply = call(client, "POST", gateway.url() + "/framelab/v1/packages/" + digest + "/prepare", {},
+                           {{"Authorization", bearer}});
+        check(reply.status == 200 && reply.json.value("id").toString() == "job1", "a job is started through the gateway");
+        const qsizetype first = device_sockets.size();
+        const QString proxy_url = ws_base + "/framelab/v1/jobs/job1/proxy?" + access + "&token=devtok_1";
+        QWebSocket agent;
+        QList<QByteArray> got;
+        QObject::connect(&agent, &QWebSocket::binaryMessageReceived, [&](const QByteArray &m) { got.append("B:" + m); });
+        QObject::connect(&agent, &QWebSocket::textMessageReceived,
+                         [&](const QString &m) { got.append("T:" + m.toUtf8()); });
+        check(try_open(agent, proxy_url), "WS job proxy upgrade accepted");
+        // Sent at once: may arrive before the device socket is open and must still be delivered.
+        agent.sendTextMessage(QStringLiteral("{\"type\":\"opened\",\"id\":\"c1\"}"));
+        agent.sendBinaryMessage(QByteArray("\x00\x01\x02", 3));
+        check(wait_for([&] { return device_sockets.size() == first + 1; }, 5000), "the proxy opens one device socket");
+        const QString target = device_targets.value(first);
+        check(target == "/framelab/v1/jobs/job1/proxy?token=devtok_1",
+              "the device sees token but not access_token [got " + target + "]");
+        check(!target.contains("access_token") && !target.contains(gateway.token()),
+              "the gateway token never reaches the device");
+        check(wait_for([&] { return device_received.size() == 2; }, 5000) &&
+                  device_received.value(0) == "T:{\"type\":\"opened\",\"id\":\"c1\"}" &&
+                  device_received.value(1) == "B:" + QByteArray("\x00\x01\x02", 3),
+              "agent text and binary messages reach the device unchanged, in order");
+        QWebSocket *device_side = device_sockets.value(first);
+        if (device_side) {
+            device_side->sendTextMessage(QStringLiteral("{\"type\":\"connect\",\"id\":\"c2\"}"));
+            device_side->sendBinaryMessage("device bytes");
+        }
+        check(wait_for([&] { return got.size() == 2; }, 5000) && got.value(0) == "T:{\"type\":\"connect\",\"id\":\"c2\"}" &&
+                  got.value(1) == "B:device bytes",
+              "device messages reach the agent unchanged");
+        QWebSocket second;
+        check(!try_open(second, proxy_url), "a second proxy for the same job is busy");
+        QWebSocket other;
+        check(!try_open(other, ws_base + "/framelab/v1/jobs/other/proxy?" + access + "&token=devtok_1"),
+              "a proxy for a job not started through the gateway is refused");
+        settle(200);
+        check(device_sockets.size() == first + 1, "refused proxies open no device socket");
+
+        bool agent_closed = false;
+        bool device_closed = false;
+        QObject guard;  // ends the device connection with the block
+        QObject::connect(&agent, &QWebSocket::disconnected, [&] { agent_closed = true; });
+        if (device_side)
+            QObject::connect(device_side, &QWebSocket::disconnected, &guard, [&] { device_closed = true; });
+        gateway.stop();
+        check(wait_for([&] { return agent_closed && device_closed; }, 5000), "stop closes every relay, both sides");
+    }
+}
 }  // namespace
 
 int main(int argc, char *argv[])
@@ -791,9 +1546,14 @@ int main(int argc, char *argv[])
     QCoreApplication app(argc, argv);
     policy_table();
     body_validation();
+    relay_policy();
+    region_validation();
+    store_test();
     proposals_test();
     activity_test();
     server_test();
+    desktop_routes_test();
+    relay_test();
     std::printf("%s (%d failure(s))\n", failures ? "FAILED" : "PASSED", failures);
     return failures;
 }
