@@ -21,9 +21,10 @@
 #include <QUrl>
 #include <QUuid>
 #include <QVariantMap>
+#include <QTcpSocket>
 #if defined(QT_WEBSOCKETS_LIB)
-#include <QHttpServerWebSocketUpgradeResponse>
 #include <QWebSocket>
+#include <QWebSocketServer>
 #endif
 #include <spdlog/spdlog.h>
 
@@ -163,6 +164,8 @@ bool GatewayServer::running() const { return _http != nullptr; }
 
 QString GatewayServer::url() const { return QStringLiteral("http://127.0.0.1:%1").arg(_port); }
 
+QString GatewayServer::ws_url() const { return QStringLiteral("ws://127.0.0.1:%1").arg(_ws_port); }
+
 QString GatewayServer::discovery_path() const { return _dir + QStringLiteral("/framelab-gateway.json"); }
 
 QString GatewayServer::new_token()
@@ -220,27 +223,36 @@ bool GatewayServer::start()
         handle(request, responder);
     });
 #if defined(QT_WEBSOCKETS_LIB)
-    // WebSocket upgrades: the policy decides; an accepted upgrade is remembered until its agent
-    // socket arrives through newWebSocketConnection, then relayed to the device. Refused
-    // upgrades never reach the device. One activity row per upgrade.
-    http->addWebSocketUpgradeVerifier(this, [this](const QHttpServerRequest &request) {
-        drop_expired_upgrades();
-        const QString path = request.url().path();
-        const GatewayPolicy::Decision decision = GatewayPolicy::decide(policy_request(request, true), snapshot());
-        if (decision.kind != GatewayPolicy::Kind::Relay) {
-            _activity.record(QStringLiteral("WS"), path, decision.error, decision.detail);
-            return QHttpServerWebSocketUpgradeResponse::deny(decision.status,
-                                                             error_body(decision.error, decision.detail));
+    // WebSocket relays get their own loopback listener. QHttpServer (Qt 6.8.0) re-attaches its
+    // HTTP reader to a socket after a WebSocket upgrade (the QHttpServerResponder it creates
+    // before the upgrade check calls responderDestroyed()), and messages from the client are
+    // then lost. Here the gateway reads the upgrade request itself, lets the policy decide, and
+    // only then hands the socket to a QWebSocketServer. Refused upgrades never reach the device.
+    auto ws_tcp = std::make_unique<QTcpServer>();
+    if (!ws_tcp->listen(QHostAddress::LocalHost, 0)) {
+        spdlog::warn("FrameLab gateway: cannot listen for WebSockets: {}", ws_tcp->errorString().toStdString());
+        return false;
+    }
+    connect(ws_tcp.get(), &QTcpServer::newConnection, this, &GatewayServer::accept_ws_sockets);
+    _ws = std::make_unique<QWebSocketServer>(QStringLiteral("ThorVision FrameLab gateway"),
+                                             QWebSocketServer::NonSecureMode);
+    connect(_ws.get(), &QWebSocketServer::newConnection, this, [this] {
+        while (_ws && _ws->hasPendingConnections()) {
+            QWebSocket *agent = _ws->nextPendingConnection();
+            if (!agent) break;
+            const auto accepted = _ws_accepted.constFind(agent->peerPort());
+            if (accepted == _ws_accepted.constEnd()) {
+                agent->abort();
+                agent->deleteLater();
+                continue;
+            }
+            const GatewayPolicy::Decision decision = accepted.value();
+            _ws_accepted.remove(agent->peerPort());
+            start_relay(agent, decision);
         }
-        auto upgrade = std::make_shared<PendingUpgrade>();
-        upgrade->path = path;
-        upgrade->decision = decision;
-        upgrade->deadline = QDeadlineTimer(relay_connect_timeout_ms);
-        _upgrades.append(upgrade);
-        _activity.record(QStringLiteral("WS"), path, QStringLiteral("ok"));
-        return QHttpServerWebSocketUpgradeResponse::accept();
     });
-    connect(http.get(), &QHttpServer::newWebSocketConnection, this, &GatewayServer::take_websockets);
+    _ws_port = ws_tcp->serverPort();
+    _ws_tcp = std::move(ws_tcp);
 #endif
     _port = tcp->serverPort();
     _token = new_token();
@@ -288,6 +300,12 @@ void GatewayServer::stop()
     _job_starting = false;
     _job_polling = false;
     _http.reset();
+#if defined(QT_WEBSOCKETS_LIB)
+    _ws_accepted.clear();
+    _ws_tcp.reset();
+    _ws.reset();
+#endif
+    _ws_port = 0;
     _token.clear();
     _port = 0;
     spdlog::info("FrameLab gateway stopped");
@@ -306,6 +324,7 @@ void GatewayServer::write_discovery()
 #endif
     QJsonObject object;
     object.insert(QStringLiteral("url"), url());
+    object.insert(QStringLiteral("ws_url"), ws_url());
     object.insert(QStringLiteral("token"), _token);
     object.insert(QStringLiteral("pid"), QJsonValue(static_cast<qint64>(QCoreApplication::applicationPid())));
     object.insert(QStringLiteral("started"), QDateTime::currentDateTimeUtc().toString(Qt::ISODate));
@@ -368,9 +387,9 @@ GatewayPolicy::Snapshot GatewayServer::snapshot()
         if (relay->route == Route::Preview) ++snapshot.preview_relays;
         if (relay->route == Route::JobProxy) snapshot.proxy_jobs.append(relay->job);
     }
-    for (const auto &upgrade : _upgrades) {
-        if (upgrade->decision.route == Route::Preview) ++snapshot.preview_relays;
-        if (upgrade->decision.route == Route::JobProxy) snapshot.proxy_jobs.append(upgrade->decision.id);
+    for (const auto &accepted : std::as_const(_ws_accepted)) {
+        if (accepted.route == Route::Preview) ++snapshot.preview_relays;
+        if (accepted.route == Route::JobProxy) snapshot.proxy_jobs.append(accepted.id);
     }
     return snapshot;
 }
@@ -710,33 +729,102 @@ void GatewayServer::drop_expired_upgrades()
 }
 
 #if defined(QT_WEBSOCKETS_LIB)
-void GatewayServer::take_websockets()
+void GatewayServer::accept_ws_sockets()
 {
-    drop_expired_upgrades();
-    while (_http && _http->hasPendingWebSocketConnections()) {
-        std::unique_ptr<QWebSocket> taken = _http->nextPendingWebSocketConnection();
-        if (!taken) break;
-        QWebSocket *agent = taken.release();
-        agent->setParent(nullptr);
+    while (_ws_tcp && _ws_tcp->hasPendingConnections()) {
+        QTcpSocket *socket = _ws_tcp->nextPendingConnection();
+        if (!socket) break;
+        connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+        connect(socket, &QTcpSocket::readyRead, this, [this, socket] { read_ws_head(socket); });
+        // A client that never finishes its request head is dropped; `this` as context so the
+        // timer dies with the gateway. After the hand-off the property stops it from firing.
+        QTimer::singleShot(relay_connect_timeout_ms, socket, [socket] {
+            if (!socket->property("framelab_upgraded").toBool()) socket->abort();
+        });
+        if (socket->bytesAvailable() > 0) read_ws_head(socket);
+    }
+}
 
-        // Match the socket to the upgrade the verifier accepted.
-        const QString path = agent->requestUrl().path();
-        std::shared_ptr<PendingUpgrade> upgrade;
-        for (qsizetype i = 0; i < _upgrades.size(); ++i) {
-            if (_upgrades[i]->path == path) {
-                upgrade = _upgrades.takeAt(i);
-                break;
-            }
-        }
-        if (!upgrade) {
-            spdlog::warn("FrameLab gateway: WebSocket without an accepted upgrade; closed");
-            retire(agent, QWebSocketProtocol::CloseCodePolicyViolated);
-            continue;
-        }
+void GatewayServer::read_ws_head(QTcpSocket *socket)
+{
+    constexpr qint64 max_head_bytes = 16 * 1024;
+    const QByteArray pending = socket->peek(max_head_bytes + 1);
+    const qsizetype end = pending.indexOf("\r\n\r\n");
+    if (end < 0) {
+        if (pending.size() > max_head_bytes) socket->abort();
+        return;  // head not complete yet
+    }
+    // Decide exactly once per connection.
+    QObject::disconnect(socket, &QTcpSocket::readyRead, this, nullptr);
 
+    const QList<QByteArray> lines = pending.left(end).split('\n');
+    const QList<QByteArray> request_line = lines.value(0).trimmed().split(' ');
+    QHash<QByteArray, QByteArray> headers;  // lower-case name -> value
+    for (qsizetype i = 1; i < lines.size(); ++i) {
+        const QByteArray line = lines[i].trimmed();
+        const qsizetype colon = line.indexOf(':');
+        if (colon > 0) headers.insert(line.left(colon).trimmed().toLower(), line.mid(colon + 1).trimmed());
+    }
+    const auto refuse = [this, socket](int status, const QString &code, const QString &detail, const QString &path) {
+        const QByteArray body = error_body(code, detail);
+        QByteArray head = "HTTP/1.1 " + QByteArray::number(status) + " Refused\r\n";
+        head += "Content-Type: application/json\r\n";
+        head += "Content-Length: " + QByteArray::number(body.size()) + "\r\n";
+        head += "Connection: close\r\n\r\n";
+        socket->write(head + body);
+        socket->disconnectFromHost();
+        spdlog::debug("FrameLab gateway: WebSocket refused: {} {}", code.toStdString(), detail.toStdString());
+        _activity.record(QStringLiteral("WS"), path, code, detail);
+    };
+
+    const QByteArray target = request_line.value(1);
+    const qsizetype question = target.indexOf('?');
+    const QString path = QString::fromLatin1(question < 0 ? target : target.left(question));
+    const bool upgrade = request_line.size() == 3 && request_line.value(0) == "GET" && target.startsWith('/') &&
+                         headers.value("upgrade").toLower() == "websocket";
+    if (!upgrade) {
+        refuse(404, QStringLiteral("unsupported_operation"),
+               tr("This port only accepts the gateway's WebSocket routes."), path);
+        return;
+    }
+
+    GatewayPolicy::Request in;
+    in.method = QStringLiteral("GET");
+    in.path = path;
+    in.query = question < 0 ? QString() : QString::fromLatin1(target.mid(question + 1));
+    in.websocket = true;
+    in.has_origin = headers.contains("origin");
+    in.authorization = QString::fromLatin1(headers.value("authorization"));
+    in.host = QString::fromLatin1(headers.value("host"));
+    GatewayPolicy::Snapshot state = snapshot();
+    state.expected_host = QStringLiteral("127.0.0.1:%1").arg(_ws_port);
+    const GatewayPolicy::Decision decision = GatewayPolicy::decide(in, state);
+    if (decision.kind != GatewayPolicy::Kind::Relay) {
+        refuse(decision.status, decision.error, decision.detail, path);
+        return;
+    }
+
+    // Accepted: the WebSocket server finishes the handshake on the bytes still in the socket.
+    socket->setProperty("framelab_upgraded", true);
+    QObject::disconnect(socket, &QTcpSocket::disconnected, socket, nullptr);
+    const quint16 client_port = socket->peerPort();
+    _ws_accepted.insert(client_port, decision);
+    connect(socket, &QObject::destroyed, this, [this, client_port] { _ws_accepted.remove(client_port); });
+    _activity.record(QStringLiteral("WS"), path, QStringLiteral("ok"));
+    // The handshake completes from the event loop; QWebSocketServer::newConnection then hands
+    // the socket to start_relay() (see start()).
+    _ws->handleConnection(socket);
+    emit socket->readyRead();
+}
+
+void GatewayServer::start_relay(QWebSocket *agent, const GatewayPolicy::Decision &decision)
+{
+    if (!agent) return;
+    agent->setParent(nullptr);
+    {
         auto relay = std::make_shared<Relay>();
-        relay->route = upgrade->decision.route;
-        relay->job = upgrade->decision.id;
+        relay->route = decision.route;
+        relay->job = decision.id;
         relay->agent = agent;
         relay->device = new QWebSocket();
         agent->setMaxAllowedIncomingMessageSize(max_relay_message_bytes);
@@ -812,7 +900,7 @@ void GatewayServer::take_websockets()
             origin.replace(0, 5, QStringLiteral("wss"));
         else if (origin.startsWith(QLatin1String("http:")))
             origin.replace(0, 4, QStringLiteral("ws"));
-        device->open(QUrl::fromEncoded((origin + upgrade->decision.device_path).toUtf8()));
+        device->open(QUrl::fromEncoded((origin + decision.device_path).toUtf8()));
     }
 }
 
@@ -832,6 +920,8 @@ void GatewayServer::end_relay(const std::shared_ptr<Relay> &relay, bool going_aw
     relay->queued.clear();
 }
 #else
-void GatewayServer::take_websockets() {}
+void GatewayServer::accept_ws_sockets() {}
+void GatewayServer::read_ws_head(QTcpSocket *) {}
+void GatewayServer::start_relay(QWebSocket *, const GatewayPolicy::Decision &) {}
 void GatewayServer::end_relay(const std::shared_ptr<Relay> &, bool) {}
 #endif

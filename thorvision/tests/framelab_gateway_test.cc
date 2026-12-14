@@ -1388,7 +1388,7 @@ void relay_test()
     GatewayServer gateway(device, proposals, activity, QStringLiteral("9.9.9-test"), dir.path());
     QNetworkAccessManager client;
     check(gateway.start(), "gateway starts for the relays");
-    const QString ws_base = QStringLiteral("ws://127.0.0.1:%1").arg(gateway.port());
+    const QString ws_base = gateway.ws_url();
     const QString access = QStringLiteral("access_token=") + gateway.token();
     const QString preview_url = ws_base + "/framelab/v1/cameras/cam0/preview?" + access;
 

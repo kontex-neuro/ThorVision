@@ -16,6 +16,10 @@ class QHttpServer;
 class QHttpServerRequest;
 class QHttpServerResponder;
 class QNetworkReply;
+class QTcpServer;
+class QTcpSocket;
+class QWebSocket;
+class QWebSocketServer;
 class AgentActivity;
 class DesktopStore;
 class Proposals;
@@ -63,6 +67,8 @@ public:
     bool running() const;
     int port() const { return static_cast<int>(_port); }
     QString url() const;
+    // WebSocket relays listen on their own loopback port (see start()).
+    QString ws_url() const;
     QString token() const { return _token; }
     QString discovery_path() const;
 
@@ -106,6 +112,11 @@ private:
     QNetworkAccessManager _network;
     QString _token;
     quint16 _port = 0;
+    std::unique_ptr<QTcpServer> _ws_tcp;
+    std::unique_ptr<QWebSocketServer> _ws;
+    quint16 _ws_port = 0;
+    // Upgrades the policy accepted, by client port, until the WebSocket handshake completes.
+    QHash<quint16, GatewayPolicy::Decision> _ws_accepted;
     QHash<QNetworkReply *, DeviceDone> _inflight;
 
     QStringList _jobs;       // jobs started through the gateway
@@ -133,7 +144,9 @@ private:
     void answer_local(const GatewayPolicy::Decision &decision, const GatewayPolicy::BodyCheck &check,
                       const QString &method, const QString &path, QHttpServerResponder &responder);
     void finish_frame(const std::shared_ptr<FrameWait> &wait, const QByteArray &jpeg);
-    void take_websockets();
+    void accept_ws_sockets();
+    void read_ws_head(QTcpSocket *socket);
+    void start_relay(QWebSocket *agent, const GatewayPolicy::Decision &decision);
     // Closes both sides; `going_away` when the gateway stops, otherwise a normal close.
     void end_relay(const std::shared_ptr<Relay> &relay, bool going_away = false);
     void drop_expired_upgrades();
