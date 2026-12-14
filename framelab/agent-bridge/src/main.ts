@@ -9,6 +9,7 @@ import { CodexAdapter } from './adapters/codex.js';
 import { GeminiAdapter } from './adapters/gemini.js';
 import { SDK_SNAPSHOT, TOOL_NAMES } from './adapters/common.js';
 import { DeviceClient } from './device.js';
+import { DEVICE_URL_REJECTED } from './gateway.js';
 import { finalizeProject, prepareUploaded } from './preparation.js';
 import { draftRevision, projectFingerprint } from './package.js';
 import { endBridgeTurn, startBridgeTurn } from './authoring-prompt.js';
@@ -98,7 +99,8 @@ export class Bridge {
       }
       case 'session.create': {
         const adapter = this.adapter(params.agent);
-        for (const key of ['camera', 'workspace', 'extensionsUrl']) {
+        if (params.extensionsUrl !== undefined) throw new RpcError(-32602, DEVICE_URL_REJECTED);
+        for (const key of ['camera', 'workspace']) {
           if (typeof params[key] !== 'string' || !params[key]) throw new RpcError(-32602, `${key} is required`);
         }
         let sessionId = '';
@@ -108,7 +110,7 @@ export class Bridge {
         };
         const pending = randomUUID();
         sessionId = pending;
-        const options = { camera: params.camera, workspace: params.workspace, extensionsUrl: params.extensionsUrl, authoringSession: pending };
+        const options = { camera: params.camera, workspace: params.workspace, authoringSession: pending };
         this.sessions.set(pending, { agent: params.agent, session: null as unknown as AgentSession,
           approval: params.approval === 'ask' ? 'ask' : 'auto', options });
         try {
@@ -143,7 +145,7 @@ export class Bridge {
             const progress = (text: string) => this.peer.notify('session.event', {
               sessionId: params.sessionId, agent: entry.agent, type: 'progress', text,
             });
-            await finalizeProject({ ...entry.options, device: new DeviceClient(entry.options.extensionsUrl),
+            await finalizeProject({ ...entry.options, device: new DeviceClient(),
               snapshot: SDK_SNAPSHOT }, startedAt, progress, entry.abort.signal);
           }
           this.peer.notify('session.event', { sessionId: params.sessionId, agent: entry.agent, type: 'completed', ...result });
@@ -158,10 +160,11 @@ export class Bridge {
         await this.session(params.sessionId).session.cancel();
         return null;
       case 'package.prepare': {
+        if (params.extensionsUrl !== undefined) throw new RpcError(-32602, DEVICE_URL_REJECTED);
         if (this.packagePreparation) throw new RpcError(-32602, 'Preparation is already running');
         this.packagePreparation = new AbortController();
         try {
-          return await prepareUploaded(new DeviceClient(params.extensionsUrl), params.digest,
+          return await prepareUploaded(new DeviceClient(), params.digest,
             (text) => this.peer.notify('package.progress', { text }), this.packagePreparation.signal);
         } finally { this.packagePreparation = undefined; }
       }

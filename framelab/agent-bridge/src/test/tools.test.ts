@@ -1,22 +1,22 @@
-// Package digests (parity with thorvision_sdk.package) and the ThorVision MCP tools against a fake device.
+// Package digests (parity with thorvision_sdk.package) and the ThorVision MCP tools against a fake gateway.
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
-import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import { after, before, describe, it } from 'node:test';
+import { after, before, beforeEach, describe, it } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { SDK_SNAPSHOT } from '../adapters/common.js';
 import { DeviceClient } from '../device.js';
-import { PanelStateStore } from '../panel-state.js';
+import { DEVICE_URL_REJECTED, Gateway } from '../gateway.js';
 import type { CameraRegion } from '../camera-region.js';
 import { contentDigest, draftRevision, packTarGz, packageDigest, pythonJson, satisfies, seal, sourcePromptOf, validateManifest } from '../package.js';
-import { createServer as createTools, projectPath, sealCandidate, type ToolContext } from '../tools/server.js';
+import { contextFromEnvironment, createServer as createTools, projectPath, sealCandidate, type ToolContext } from '../tools/server.js';
 import { endBridgeTurn, startBridgeTurn } from '../authoring-prompt.js';
+import { startGateway, type FakeGateway } from './fake-gateway.js';
 
 const EXAMPLE = join(SDK_SNAPSHOT, 'examples', 'moving_green_box');
 
@@ -66,63 +66,60 @@ describe('package digests', () => {
 });
 
 describe('ThorVision MCP tools', () => {
-  let device: Server;
-  let url = '';
+  let fake: FakeGateway;
   const uploads: Map<string, Buffer>[] = [];
   let jobFailure: { report: Record<string, unknown>; error?: string } | undefined;
+  const jobs = new Map<string, { digest: string; polls: number }>();
 
   before(async () => {
-    const jobs = new Map<string, { digest: string; polls: number }>();
-    device = createServer((request, response) => {
-      const chunks: Buffer[] = [];
-      request.on('data', (chunk) => chunks.push(chunk));
-      request.on('end', () => {
-        const reply = (status: number, body: unknown) => {
-          response.writeHead(status, { 'content-type': 'application/json' });
-          response.end(JSON.stringify(body));
-        };
-        const path = request.url ?? '';
-        if (path === '/v1/capabilities') return reply(200, { sdk: '0.1.0', python: '3.13.5', machine: 'aarch64' });
-        if (path === '/v1/state') return reply(200, { cameras: {} });
-        if (path === '/v1/packages' && request.method === 'GET') {
-          const packages = new Map(uploads.map(files => {
-            const bytes = files.get('manifest.json')!;
-            const digest = createHash('sha256').update(bytes).digest('hex');
-            return [digest, { digest, manifest: JSON.parse(bytes.toString('utf8')) }];
-          }));
-          return reply(200, { packages: [...packages.values()] });
-        }
-        if (path === '/v1/packages' && request.method === 'POST') {
-          const files = untar(Buffer.concat(chunks));
-          uploads.push(files);
-          return reply(200, { digest: createHash('sha256').update(files.get('manifest.json')!).digest('hex'), manifest: {} });
-        }
-        const test = /^\/v1\/packages\/([0-9a-f]{64})\/(test|prepare)$/.exec(path);
-        if (test) {
-          jobs.set('a'.repeat(32), { digest: test[1], polls: 0 });
-          return reply(200, { id: 'a'.repeat(32), kind: test[2], digest: test[1], state: 'running' });
-        }
-        const job = /^\/v1\/jobs\/([0-9a-f]{32})$/.exec(path);
-        if (job && jobs.has(job[1])) {
-          const entry = jobs.get(job[1])!;
-          const done = ++entry.polls > 1;
-          if (done && jobFailure) return reply(200, { id: job[1], state: 'failed', ...jobFailure });
-          return reply(200, { id: job[1], state: done ? 'succeeded' : 'running', report: done ? { passed: true, digest: entry.digest, frames: 12 } : undefined });
-        }
-        reply(404, { error: `no route ${path}` });
-      });
-    });
-    await new Promise<void>((resolve) => device.listen(0, '127.0.0.1', resolve));
-    url = `http://127.0.0.1:${(device.address() as any).port}`;
+    fake = await startGateway();
+  });
+  beforeEach(() => {
+    fake.reset();
+    fake.cameras = [{ stable_id: 'cam', name: 'Overhead' }, { stable_id: 'second', name: 'Side' }];
+    fake.handler = (request, reply) => {
+      const path = request.path;
+      if (path === '/framelab/v1/packages' && request.method === 'GET') {
+        const packages = new Map(uploads.map(files => {
+          const bytes = files.get('manifest.json')!;
+          const digest = createHash('sha256').update(bytes).digest('hex');
+          return [digest, { digest, manifest: JSON.parse(bytes.toString('utf8')) }];
+        }));
+        reply(200, { packages: [...packages.values()] });
+        return true;
+      }
+      if (path === '/framelab/v1/packages' && request.method === 'POST') {
+        assert.equal(request.headers['content-type'], 'application/octet-stream');
+        const files = untar(request.body);
+        uploads.push(files);
+        reply(200, { digest: createHash('sha256').update(files.get('manifest.json')!).digest('hex'), manifest: {} });
+        return true;
+      }
+      const test = /^\/framelab\/v1\/packages\/([0-9a-f]{64})\/(test|prepare)$/.exec(path);
+      if (test) {
+        jobs.set('a'.repeat(32), { digest: test[1], polls: 0 });
+        reply(200, { id: 'a'.repeat(32), kind: test[2], digest: test[1], state: 'running' });
+        return true;
+      }
+      const job = /^\/framelab\/v1\/jobs\/([0-9a-f]{32})$/.exec(path);
+      if (job && jobs.has(job[1])) {
+        const entry = jobs.get(job[1])!;
+        const done = ++entry.polls > 1;
+        if (done && jobFailure) reply(200, { id: job[1], state: 'failed', ...jobFailure });
+        else reply(200, { id: job[1], state: done ? 'succeeded' : 'running', report: done ? { passed: true, digest: entry.digest, frames: 12 } : undefined });
+        return true;
+      }
+      return false;
+    };
   });
 
-  after(() => device.close());
+  after(() => fake.close());
 
   async function connect(savedProject = false): Promise<{ client: Client; context: ToolContext }> {
     const workspace = mkdtempSync(join(tmpdir(), 'tv-tools-'));
     mkdirSync(join(workspace, 'package'));
     if (savedProject) cpSync(EXAMPLE, join(workspace, 'package'), { recursive: true });
-    const context: ToolContext = { workspace, camera: 'cam', device: new DeviceClient(url), snapshot: SDK_SNAPSHOT };
+    const context: ToolContext = { workspace, camera: 'cam', device: fake.client(), snapshot: SDK_SNAPSHOT };
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
     await createTools(context).connect(serverSide);
     const client = new Client({ name: 'test', version: '1' });
@@ -132,27 +129,6 @@ describe('ThorVision MCP tools', () => {
 
   const textOf = (result: any) => result.content.map((item: any) => item.text).join('');
 
-  it('captures saved work at MCP startup before the first panel opens and retains current-session edits', async () => {
-    const saved = await connect(true);
-    const status = async (client: Client) => JSON.parse(textOf(await client.callTool({ name: 'get_control_status', arguments: {} })));
-    try {
-      await saved.client.callTool({ name: 'read_project', arguments: {} });
-      assert.equal((await status(saved.client)).candidate.currentSession, false);
-      await saved.client.callTool({ name: 'validate_extension', arguments: {} });
-      assert.equal((await status(saved.client)).candidate.currentSession, true);
-      await saved.client.callTool({ name: 'open_control_panel', arguments: {} });
-      assert.equal((await status(saved.client)).candidate.currentSession, true);
-    } finally { await saved.client.close(); }
-    const changed = await connect(true);
-    try {
-      writeFileSync(join(changed.context.workspace, 'package', 'new.txt'), 'this session edit');
-      assert.equal((await status(changed.client)).candidate.currentSession, true, 'an edit before lazy panel creation remains current');
-    } finally { await changed.client.close(); }
-    const empty = await connect();
-    try { assert.equal((await status(empty.client)).candidate.currentSession, false); }
-    finally { await empty.client.close(); }
-  });
-
   it('exposes exactly the common tool set', async () => {
     const { client } = await connect();
     const names = (await client.listTools()).tools.map((tool) => tool.name).sort();
@@ -160,51 +136,40 @@ describe('ThorVision MCP tools', () => {
       'open_control_panel', 'prepare_dependencies', 'prepare_extension', 'read_project', 'set_digital_outputs', 'test_candidate', 'validate_extension', 'write_project']);
     assert.match(textOf(await client.callTool({ name: 'get_sdk_contract', arguments: {} })), /schema digest 34a34e64/);
     assert.match(textOf(await client.callTool({ name: 'get_device_capabilities', arguments: {} })), /aarch64/);
+    assert.match(client.getInstructions() ?? '', /The FrameLab panel is in ThorVision Desktop/);
+    assert.match(client.getInstructions() ?? '', /Run, switch, stop and delete .* confirmed by the user in ThorVision Desktop/);
+    await client.close();
   });
 
-  it('opens the panel with its link and a one-line device status, and opens a browser only on request', async () => {
-    const { client, context } = await connect();
-    const opened: string[] = [];
-    context.openUrl = async (link: string) => { opened.push(link); return true; };
-    context.device.cameras = async () => [{ stable_id: 'cam', name: 'Overhead' }];
-    try {
-      const first = JSON.parse(textOf(await client.callTool({ name: 'open_control_panel', arguments: {} })));
-      assert.match(first.url, /^http:\/\/localhost:\d+\/#\S+$/);
-      assert.equal(first.opened, false);
-      assert.equal(first.device, '127.0.0.1 · online · 1 camera · no analysis running');
-      assert.deepEqual(opened, []);
-      const second = JSON.parse(textOf(await client.callTool({ name: 'open_control_panel', arguments: { open_browser: true } })));
-      assert.equal(second.url, first.url);
-      assert.equal(second.opened, true);
-      assert.deepEqual(opened, [first.url]);
-      context.openUrl = async () => false;
-      assert.equal(JSON.parse(textOf(await client.callTool({ name: 'open_control_panel', arguments: { open_browser: true } }))).opened, false);
-      let reads = 0;
-      context.device.capabilities = context.device.state = context.device.cameras = async () => { reads++; throw new Error('no device reads'); };
-      const quiet = JSON.parse(textOf(await client.callTool({ name: 'open_control_panel', arguments: { device_status: false } })));
-      assert.equal(quiet.url, first.url);
-      assert.equal('device' in quiet, false);
-      assert.equal(reads, 0);
-    } finally { await client.close(); }
+  it('keeps the argument schemas of the panel tools', async () => {
+    const { client } = await connect();
+    const tools = (await client.listTools()).tools;
+    const panel = tools.find(tool => tool.name === 'open_control_panel')!;
+    assert.deepEqual(Object.keys(panel.inputSchema.properties ?? {}).sort(), ['device_status', 'open_browser']);
+    for (const name of ['open_browser', 'device_status']) assert.equal((panel.inputSchema.properties as any)[name].type, 'boolean');
+    const region = tools.find(tool => tool.name === 'get_camera_region')!;
+    assert.deepEqual(Object.keys(region.inputSchema.properties ?? {}), ['include_helper']);
+    await client.close();
   });
 
-  it('reads the selected camera boundary on demand across workbenches, including edits and clearing', async () => {
+  it('reads the selected camera boundary from Desktop on demand, including edits and clearing', async () => {
     const { client, context } = await connect();
-    const store = new PanelStateStore(context.workspace, context.device.url);
     const circle: CameraRegion = { kind: 'circle', source: [800, 400], center: [0.5, 0.5], radiusX: 0.125, radiusY: 0.25 };
     const get = async () => JSON.parse(textOf(await client.callTool({ name: 'get_camera_region', arguments: {} })));
     try {
       assert.deepEqual(await get(), { camera: 'cam', region: null });
-      await store.setRegion('cam', circle);
+      fake.regions.set('cam', circle);
       assert.deepEqual(await get(), { camera: 'cam', region: circle });
       const capabilities = JSON.parse(textOf(await client.callTool({ name: 'get_device_capabilities', arguments: {} })));
       assert.deepEqual(capabilities.camera_region, circle);
       context.camera = 'second';
       assert.deepEqual(await get(), { camera: 'second', region: null });
-      context.camera = '';
-      assert.equal((await client.callTool({ name: 'get_camera_region', arguments: {} })).isError, true);
+      context.camera = 'unknown';
+      const unknown = await client.callTool({ name: 'get_camera_region', arguments: {} });
+      assert.equal(unknown.isError, true);
+      assert.match(textOf(unknown), /not in the current camera list/);
       context.camera = 'cam';
-      await store.setRegion('cam', null);
+      fake.regions.delete('cam');
       assert.deepEqual(await get(), { camera: 'cam', region: null });
     } finally { await client.close(); }
   });
@@ -215,7 +180,6 @@ describe('ThorVision MCP tools', () => {
     if (probe.error && 'code' in probe.error && probe.error.code === 'ENOENT') return t.skip('Python is required for the SDK callback fixture');
     assert.equal(probe.status, 0, String(probe.error || probe.stderr));
     const { client, context } = await connect(true);
-    const store = new PanelStateStore(context.workspace, context.device.url);
     const shapes: {name: string; region: CameraRegion}[] = [
       {name: 'circle', region: { kind: 'circle', source: [800, 400], center: [0.5, 0.5], radiusX: 0.125, radiusY: 0.25 }},
       {name: 'rectangle', region: { kind: 'polygon', source: [800, 400], points: [[0.4, 0.2], [0.7, 0.2], [0.7, 0.7], [0.4, 0.7]] }},
@@ -225,7 +189,7 @@ describe('ThorVision MCP tools', () => {
     const versionDigests = new Set<string>();
     try {
       for (const {name,region} of shapes) {
-        await store.setRegion('cam', region);
+        fake.regions.set('cam', region);
         const result = await client.callTool({ name: 'get_camera_region', arguments: { include_helper: true } });
         const boundary = JSON.parse(textOf(result));
         assert.deepEqual(boundary.region, region);
@@ -234,9 +198,9 @@ describe('ThorVision MCP tools', () => {
         const digest = seal(directory);
         assert.ok(!versionDigests.has(digest), 'Saving a different helper changes the candidate identity');
         versionDigests.add(digest);
-        await store.setRegion('cam', null);
+        fake.regions.delete('cam');
         assert.deepEqual(JSON.parse(textOf(await client.callTool({name:'get_camera_region',arguments:{}}))), {camera:'cam',region:null});
-        assert.equal(seal(directory),digest, 'Clearing the camera workspace does not modify the saved package');
+        assert.equal(seal(directory),digest, 'Clearing the area in Desktop does not modify the saved package');
         const script = join(import.meta.dirname, '..', '..', 'src', 'test', 'region-callback.py');
         const check = spawnSync(python, ['-B', script, directory, name], {
           encoding: 'utf8', env: { ...process.env, PYTHONPATH: SDK_SNAPSHOT },
@@ -259,6 +223,7 @@ describe('ThorVision MCP tools', () => {
     } catch (error) {
       if ((error as any).code !== 'EPERM') throw error;  // Creating links needs privileges on Windows.
     }
+    await client.close();
   });
 
   it('writes, validates and tests a candidate; the report binds to the exact digest', async () => {
@@ -275,13 +240,15 @@ describe('ThorVision MCP tools', () => {
     const report = JSON.parse(textOf(await client.callTool({ name: 'test_candidate', arguments: {} })));
     assert.deepEqual([report.state, report.passed, report.digest], ['succeeded', true, validated.digest]);
     assert.equal(uploads.at(-1)!.get('processor.py')!.toString(), readFileSync(join(EXAMPLE, 'processor.py'), 'utf8'));
+    assert.deepEqual(fake.calls().slice(0, 2), ['POST /framelab/v1/packages', `POST /framelab/v1/packages/${validated.digest}/test`]);
     const reports = JSON.parse(textOf(await client.callTool({ name: 'get_validation_report', arguments: { digest: validated.digest } })));
     assert.equal(reports[0].digest, validated.digest);
     await client.callTool({ name: 'write_project', arguments: { path: 'processor.py', content: '# changed\n' } });
     assert.notEqual(JSON.parse(textOf(await client.callTool({ name: 'validate_extension', arguments: {} }))).digest, validated.digest);
+    await client.close();
   });
 
-  it('preserves the exact original submission across versions, workspaces and retries without copying it into legacy revisions', async () => {
+  it('preserves the exact original submission across versions and retries without copying it into legacy revisions', async () => {
     const { client, context } = await connect(true);
     const first = '  Keep spaces.\n繪製圓形 🐁\n';
     const next = 'Modify just this version.\n\n';
@@ -291,57 +258,31 @@ describe('ThorVision MCP tools', () => {
       const value = await client.callTool({ name: 'prepare_extension', arguments: { submitted_prompt: prompt } });
       assert.ok(!value.isError, textOf(value)); return JSON.parse(textOf(value)).digest;
     };
-    const inspect = async (reader: Client, digest: string) => {
-      const panel = JSON.parse(textOf(await reader.callTool({ name: 'open_control_panel', arguments: {} })));
-      const response = await fetch(panel.api + '/api/profiles', { headers: { Authorization: 'Bearer ' + panel.token } });
-      assert.equal(response.status, 200);
-      return (await response.json()).profiles.find((profile: { digest: string }) => profile.digest === digest)?.sourcePrompt;
+    // The prompt the device received with the uploaded package of this digest.
+    const inspect = (digest: string) => {
+      const files = uploads.findLast(item => createHash('sha256').update(item.get('manifest.json')!).digest('hex') === digest);
+      assert.ok(files, digest);
+      return sourcePromptOf(JSON.parse(files.get('manifest.json')!.toString('utf8')));
     };
-    const reader = await connect();
     const base = readFileSync(join(EXAMPLE, 'processor.py'), 'utf8');
     try {
       const legacy = await prepare('Do not label a pre-existing package just by testing it.');
-      assert.equal(await inspect(reader.client, legacy), null);
+      assert.equal(inspect(legacy), null);
       await write(base + '\n# revision A\n');
       const a = await prepare(first);
-      assert.deepEqual(await inspect(reader.client, a), { text: first, origin: 'agent_tool' });
+      assert.deepEqual(inspect(a), { text: first, origin: 'agent_tool' });
       assert.equal(await prepare('A different prompt-only retry'), a);
       await write(base + '\n# revision B\n', next);
       const b = await prepare();
       assert.notEqual(a, b);
-      assert.deepEqual(await inspect(reader.client, b), { text: next, origin: 'agent_tool' });
-      assert.deepEqual(await inspect(reader.client, a), { text: first, origin: 'agent_tool' });
+      assert.deepEqual(inspect(b), { text: next, origin: 'agent_tool' });
+      assert.deepEqual(inspect(a), { text: first, origin: 'agent_tool' });
       await write(base + '\n# unattributed\n');
       const c = await prepare();
-      assert.equal(await inspect(reader.client, c), null);
+      assert.equal(inspect(c), null);
       const manifest = JSON.parse(readFileSync(join(context.workspace, 'package', 'manifest.json'), 'utf8'));
       manifest.framelab_prompt = { origin: 'claude', text: 'invented', revision: draftRevision(join(context.workspace, 'package')) };
       assert.ok((await client.callTool({ name: 'write_project', arguments: { path: 'manifest.json', content: JSON.stringify(manifest) } })).isError);
-    } finally { await client.close(); await reader.client.close(); }
-  });
-
-  it('captures Claude authoring text without additional agent context and clears interrupted turns', async () => {
-    const { client, context } = await connect(true);
-    context.device.cameras = async () => [{stable_id:'cam',name:'Fixture camera'}];
-    const panel = JSON.parse(textOf(await client.callTool({ name: 'open_control_panel', arguments: {} })));
-    const call = (route: string, body: object) => fetch(panel.api + '/api/authoring/' + route, {method: 'POST',
-      headers: {Authorization: 'Bearer ' + panel.token, 'Content-Type': 'application/json'}, body: JSON.stringify(body)});
-    const root = join(context.workspace, 'package');
-    const base = readFileSync(join(root, 'processor.py'), 'utf8');
-    const write = (suffix: string) => client.callTool({name: 'write_project', arguments: {path: 'processor.py', content: base + suffix}});
-    const validate = async () => {
-      await client.callTool({name: 'validate_extension', arguments: {}});
-      return sourcePromptOf(JSON.parse(readFileSync(join(root, 'manifest.json'), 'utf8')));
-    };
-    try {
-      const text = 'Use this selected camera.  \n';
-      const begin = await call('begin', {submitted_prompt:text});
-      assert.equal(begin.status, 200, await begin.text());
-      await write('# first');
-      assert.deepEqual(await validate(), {text,origin:'claude'});
-      assert.ok((await call('finish', {aborted:true})).ok);
-      await write('# subsequent change');
-      assert.equal(await validate(),null);
     } finally { await client.close(); }
   });
 
@@ -401,15 +342,35 @@ describe('ThorVision MCP tools', () => {
     }
   });
 
-  it('reports an unreachable device as a tool error instead of throwing', async () => {
+  it('reports a missing ThorVision Desktop as a tool error instead of throwing', async () => {
     const workspace = mkdtempSync(join(tmpdir(), 'tv-tools-'));
-    const context: ToolContext = { workspace, camera: 'cam', device: new DeviceClient('http://127.0.0.1:9'), snapshot: SDK_SNAPSHOT };
+    const device = new DeviceClient(new Gateway({ discoveryFile: join(workspace, 'no-gateway.json') }));
+    const context: ToolContext = { workspace, camera: 'cam', device, snapshot: SDK_SNAPSHOT };
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
     await createTools(context).connect(serverSide);
     const client = new Client({ name: 'test', version: '1' });
     await client.connect(clientSide);
     const result: any = await client.callTool({ name: 'get_device_capabilities', arguments: {} });
     assert.ok(result.isError);
-    assert.match(textOf(result), /device unavailable/);
+    assert.match(textOf(result), /^ThorVision Desktop is not running\./);
+    await client.close();
+  });
+
+  it('refuses a leftover device address in the environment', () => {
+    const saved = { ...process.env };
+    try {
+      process.env.THORVISION_WORKSPACE = mkdtempSync(join(tmpdir(), 'tv-env-'));
+      for (const name of ['THORVISION_FRAMELAB_URL', 'THORVISION_EXTENSIONS_URL']) {
+        delete process.env.THORVISION_FRAMELAB_URL; delete process.env.THORVISION_EXTENSIONS_URL;
+        process.env[name] = 'http://127.0.0.1:1/framelab';
+        assert.throws(() => contextFromEnvironment(), (error: Error) => error.message === DEVICE_URL_REJECTED);
+      }
+      delete process.env.THORVISION_FRAMELAB_URL; delete process.env.THORVISION_EXTENSIONS_URL;
+      assert.equal(contextFromEnvironment().device instanceof DeviceClient, true);
+    } finally {
+      for (const name of ['THORVISION_WORKSPACE', 'THORVISION_FRAMELAB_URL', 'THORVISION_EXTENSIONS_URL']) {
+        if (saved[name] === undefined) delete process.env[name]; else process.env[name] = saved[name];
+      }
+    }
   });
 });

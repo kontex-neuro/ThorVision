@@ -1,20 +1,19 @@
 // ThorVision tools for every agent, served over MCP stdio by the provider runtime's MCP client.
 //
-// Environment: THORVISION_WORKSPACE (extension project), THORVISION_EXTENSIONS_URL (device API),
-// THORVISION_CAMERA, THORVISION_SDK_SNAPSHOT. Agents edit only <workspace>/package; activation
-// is not a tool: only the client's Apply can activate a tested digest.
+// Environment: THORVISION_WORKSPACE (extension project), THORVISION_CAMERA, THORVISION_SDK_SNAPSHOT,
+// THORVISION_GATEWAY_FILE (tests only). The device is reached only through ThorVision Desktop
+// (gateway.ts). Agents edit only <workspace>/package; activation is not a tool: run, switch, stop
+// and delete are confirmed by the user in ThorVision Desktop.
 import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
-import { DeviceClient, DeviceError } from '../device.js';
-import { summarizeDevice } from '../device-summary.js';
-import { openInBrowser } from '../open-browser.js';
+import { DeviceClient } from '../device.js';
+import { DEVICE_URL_REJECTED, GatewayError } from '../gateway.js';
+import { deviceReadiness } from '../device-readiness.js';
 import { contentDigest, draftRevision, packageDigest, packTarGz, packageFiles, projectFingerprint, seal, submittedPrompt, validateManifest, type SourcePrompt } from '../package.js';
 import { bridgeEdited, currentBridgeTurn, recordBridgeEdit } from '../authoring-prompt.js';
-import { ControlWorkbench } from '../control-server.js';
-import { PanelStateStore } from '../panel-state.js';
 import { regionCallback } from './region-callback.js';
 import { DIGITAL_IO_INSTRUCTIONS, registerDigitalIOTools } from '../digital-io.js';
 import { demoAuthoringInstructions, loadDemoCatalog, restoreDemo } from '../demos.js';
@@ -30,8 +29,59 @@ export interface ToolContext {
   authoringSession?: string;
   nativeTurn?: { text: string; baseline?: string };
   lastWrite?: { revision?: string; prompt?: SourcePrompt };
-  /** Opens a panel link in the default browser; replaced in tests. */
-  openUrl?: (url: string) => Promise<boolean>;
+}
+
+export const DESKTOP_INSTRUCTIONS = [
+  'The FrameLab panel is in ThorVision Desktop; open_control_panel brings it to the front there. These tools reach the device only through ThorVision Desktop.',
+  'If a tool answers that ThorVision Desktop is not running, ask the user to start ThorVision Desktop and connect the device there; never ask for a device address, SSH or another route.',
+  'Run, switch, stop and delete of an analysis are confirmed by the user in ThorVision Desktop; you cannot do them. Tell the user the tested analysis is ready to run from the FrameLab panel.',
+  'Camera frames come from what ThorVision Desktop shows; areas are drawn in ThorVision Desktop.',
+].join(' ');
+
+/** The camera the tools work on: THORVISION_CAMERA, else the camera Desktop reports as selected,
+ * else the only camera of the device. */
+export async function selectedCamera(context: ToolContext): Promise<string> {
+  if (context.camera) return context.camera;
+  const status = await context.device.desktopStatus();
+  if (typeof status?.camera === 'string' && status.camera) return status.camera;
+  const cameras = (await context.device.cameras()).filter(item => typeof item?.stable_id === 'string' && item.stable_id);
+  if (cameras.length === 1) return cameras[0].stable_id;
+  throw new Error(cameras.length ? 'Several cameras are connected. Ask the user which camera to use and set it for this FrameLab session.'
+    : 'No camera is connected to the device in ThorVision Desktop.');
+}
+
+const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+/** Frames of the camera. While an analysis runs there, the processed preview (through the gateway's
+ * preview relay) is tried first; otherwise, or without one, frames are what Desktop shows. Several
+ * frames are taken spacingMs apart. Never starts a capture on the device. */
+export async function sampleFrames(context: ToolContext, count = 1, spacingMs = 1000): Promise<Result> {
+  const camera = await selectedCamera(context);
+  const state = await context.device.state().catch(() => null);
+  const running = !!state?.cameras?.[camera]?.active && state.cameras[camera].run?.state !== 'faulted';
+  const content: Content[] = [];
+  for (let index = 0; index < count; index++) {
+    if (index) await sleep(spacingMs);
+    if (running) {
+      const processed = await context.device.previewFrame(camera);
+      if (processed) {
+        content.push({ type: 'text', text: JSON.stringify(processed.header) },
+          { type: 'image', data: processed.jpeg.toString('base64'), mimeType: 'image/jpeg' });
+        continue;
+      }
+    }
+    try {
+      const frame = await context.device.frame(camera);
+      content.push({ type: 'text', text: JSON.stringify({ kind: 'raw', camera, source: 'ThorVision Desktop',
+        width: frame.width, height: frame.height, received_at: frame.receivedAt }) },
+      { type: 'image', data: frame.jpeg.toString('base64'), mimeType: 'image/jpeg' });
+    } catch (error) {
+      if (!(error instanceof GatewayError && error.code === 'frame_unavailable')) throw error;
+      content.push({ type: 'text', text: `${error.detail} Check in ThorVision Desktop that this camera is connected and showing video. `
+        + 'Device tests use a deterministic fixture, not these camera frames.' });
+    }
+  }
+  return { content };
 }
 
 /** Explicit text is eligible only for a revision this tool instance actually edited. Host
@@ -198,75 +248,78 @@ async function runPreparation(context: ToolContext, progress: Progress, signal?:
   return text(report);
 }
 
+/** The local candidate: name, digest when sealed and unchanged, or the reason it cannot be read. */
+function candidateSummary(context: ToolContext) {
+  try {
+    const directory = projectPath(context, '');
+    if (!existsSync(join(directory, 'manifest.json'))) return { dirty: false };
+    const manifest = JSON.parse(readFileSync(join(directory, 'manifest.json'), 'utf8'));
+    const dirty = manifest.content_digest !== contentDigest(directory);
+    return { name: manifest.name, digest: dirty ? undefined : packageDigest(directory), dirty };
+  } catch (error) { return { dirty: true, error: (error as Error).message }; }
+}
+
 export function createServer(context: ToolContext): McpServer {
-  const panelState = new PanelStateStore(context.workspace, context.device.url);
-  let initialFingerprint = '';
-  try { initialFingerprint = projectFingerprint(context.workspace); } catch { /* Report invalid saved projects through control status. */ }
-  let candidateClaimed = false;
   const demos = loadDemoCatalog();
   const server = new McpServer({ name: 'thorvision-framelab', version: '0.1.2' },
-    { instructions: [DIGITAL_IO_INSTRUCTIONS, demoAuthoringInstructions(demos)].filter(Boolean).join('\n\n') });
-  let workbench: Promise<ControlWorkbench> | undefined;
-  const controls = () => workbench ??= (async () => {
-    const { finalizeProject } = await import('../preparation.js');
-    const panel = new ControlWorkbench({ device: context.device, baseUrl: context.device.url,
-      workspace: context.workspace, camera: context.camera,
-      selectCamera: (camera) => { context.camera = camera; },
-      authoringPrompt: text => {
-        context.lastWrite = undefined;
-        context.nativeTurn = text === undefined ? undefined : { text, baseline: draftRevision(projectPath(context, '')) };
-      },
-      fingerprint: () => projectFingerprint(context.workspace),
-      candidateIsCurrent: (fingerprint) => candidateClaimed || !!fingerprint && fingerprint !== initialFingerprint,
-      candidate: () => {
-        try {
-          const directory = projectPath(context, '');
-          if (!existsSync(join(directory, 'manifest.json'))) return { dirty: false };
-          const manifest = JSON.parse(readFileSync(join(directory, 'manifest.json'), 'utf8'));
-          const dirty = manifest.content_digest !== contentDigest(directory);
-          return { name: manifest.name, digest: dirty ? undefined : packageDigest(directory), dirty };
-        } catch (error) { return { dirty: true, error: (error as Error).message }; }
-      },
-      isPreparing: () => preparations.has(context),
-      prepare: (progress, signal) => prepareExtension(context, progress, signal),
-      finalize: (started, progress, signal) => finalizeProject(context, started, progress, signal),
-    });
-    await panel.start();
-    return panel;
-  })().catch((error) => { workbench = undefined; throw error; });
-  server.server.onclose = () => { if (workbench) void workbench.then((panel) => panel.close()).catch(() => {}); };
+    { instructions: [DESKTOP_INSTRUCTIONS, DIGITAL_IO_INSTRUCTIONS, demoAuthoringInstructions(demos)].filter(Boolean).join('\n\n') });
   const checkOperation = async (editing = false) => {
-    if (workbench && (await workbench).changingDevice) throw new Error('Wait for the reviewed device operation to finish.');
     if (editing && preparations.has(context)) throw new Error('Wait for preparation to finish before editing or testing another revision.');
   };
+  // Gateway errors carry plain text for the agent; a device_error detail is the device's own message.
   const guard = (run: () => Promise<Result> | Result) => async (): Promise<Result> => {
     try {
       return await run();
     } catch (error) {
-      const message = error instanceof DeviceError && error.status === 0 ? `device unavailable: ${error.message}` : (error as Error).message;
-      return text(message, true);
+      return text(error instanceof GatewayError ? error.detail : (error as Error).message, true);
     }
   };
 
   server.registerTool('open_control_panel', {
-    description: 'Open the FrameLab camera panel: live video, areas, tested versions and Review & run. Returns its private link (url), '
-      + 'whether it was opened, and a one-line device status. Pass open_browser=true to open it in the default browser when you '
-      + 'cannot open the link in a built-in browser pane. Show the user only the link and status. Never call the panel HTTP actions yourself.',
+    description: 'Bring up the FrameLab panel in ThorVision Desktop for the selected camera: live video, areas, tested analyses, '
+      + 'and Run/Stop, which the user confirms there. Returns {opened, where}. There is no link to show; tell the user to look at ThorVision Desktop.',
     inputSchema: {
-      open_browser: z.boolean().optional().describe('Open the link in the default browser on this PC.'),
-      device_status: z.boolean().optional().describe('Set false to skip the device check (no device network request).'),
+      open_browser: z.boolean().optional().describe('No effect: the panel is in ThorVision Desktop. Kept for compatibility.'),
+      device_status: z.boolean().optional().describe('No effect: no device request is made. Kept for compatibility.'),
     },
     annotations: { readOnlyHint: true },
-  }, async ({ open_browser, device_status }) => guard(async () => {
-    const { url, api, token } = (await controls()).connection();
-    const opened = open_browser ? await (context.openUrl ?? openInBrowser)(url) : false;
-    const device = device_status === false ? undefined : (await summarizeDevice(context.device)).text;
-    return text({ url, opened, ...(device === undefined ? {} : { device }), api, token });
+  }, async () => guard(async () => {
+    const camera = context.camera || undefined;
+    try { await context.device.focus(camera); }
+    catch (error) {
+      // A camera Desktop no longer lists still opens the panel, without choosing that camera.
+      if (!(camera && error instanceof GatewayError && error.code === 'unknown_camera')) throw error;
+      await context.device.focus();
+    }
+    return text({ opened: true, where: 'ThorVision Desktop' });
   })());
   server.registerTool('get_control_status', {
     description: 'Read camera, candidate readiness, preparation progress and live processing measurements. Does not activate anything.',
     annotations: { readOnlyHint: true },
-  }, guard(async () => text(await (await controls()).status())));
+  }, guard(async () => {
+    const desktop = await context.device.desktopStatus();
+    let state: any = null, stateError: string | undefined, capabilities: unknown;
+    try { [state, capabilities] = await Promise.all([context.device.state(), context.device.capabilities().catch(() => undefined)]); }
+    catch (error) { stateError = error instanceof GatewayError ? error.detail : (error as Error).message; }
+    const camera = context.camera || (typeof desktop?.camera === 'string' ? desktop.camera : '');
+    const cameras = state?.cameras && typeof state.cameras === 'object' ? state.cameras : {};
+    let fingerprint = '', projectError = '';
+    try { fingerprint = projectFingerprint(context.workspace); } catch (error) { projectError = (error as Error).message; }
+    return text({
+      panel: 'ThorVision Desktop',
+      desktop: { version: desktop?.desktop ?? null, connected: desktop?.connected === true, device: desktop?.device ?? null },
+      camera: camera || null,
+      camera_state: camera ? cameras[camera] ?? null : null,
+      analyses: Object.entries<any>(cameras).filter(([, entry]) => entry?.active).map(([id, entry]) => ({
+        camera: id, digest: entry.active.digest ?? null, state: entry.run?.state ?? null,
+        fault: entry.run?.fault?.message ?? entry.fault?.message ?? null })),
+      ...(stateError ? { device_error: stateError } : { readiness: deviceReadiness(capabilities) }),
+      candidate: candidateSummary(context),
+      hasProject: !!fingerprint, ...(projectError ? { projectError } : {}),
+      preparing: preparations.has(context),
+      changes: 'Run, switch, stop and delete are confirmed by the user in ThorVision Desktop.',
+    });
+  }));
 
   if (demos) {
     server.registerTool('get_demo_recipes', {
@@ -279,7 +332,6 @@ export function createServer(context: ToolContext): McpServer {
     }, async ({ id }) => guard(async () => {
       await checkOperation(true);
       const result = restoreDemo(id, context.workspace);
-      candidateClaimed = true;
       record(context, { event: 'restore_demo', id, digest: result.digest, backup: result.backup });
       return text(result);
     })());
@@ -295,36 +347,27 @@ export function createServer(context: ToolContext): McpServer {
     annotations: { readOnlyHint: true },
   }, guard(async () => {
     const [capabilities, state, digitalIO] = await Promise.all([context.device.capabilities(), context.device.state(), context.device.digitalIO()]);
-    const camera = context.camera;
+    const camera = await selectedCamera(context).catch(() => context.camera);
+    const region = camera ? await context.device.region(camera).catch(() => null) : null;
     return text({ camera, capabilities, camera_state: state.cameras?.[camera] ?? null, digital_io: digitalIO,
-      camera_region: camera ? panelState.region(camera) : null });
+      camera_region: region });
   }));
   registerDigitalIOTools(server, context.device);
 
   server.registerTool('get_camera_region', {
-    description: 'Read the selected camera’s saved region from this FrameLab workspace. Coordinates are fractions of the uncropped source image, top-left origin. Optionally return a package-local Python helper bound to that exact camera and geometry.',
+    description: 'Read the area drawn for the selected camera in ThorVision Desktop. Coordinates are fractions of the uncropped source image, top-left origin. Optionally return a package-local Python helper bound to that exact camera and geometry.',
     inputSchema: { include_helper: z.boolean().optional() },
     annotations: { readOnlyHint: true },
-  }, async ({ include_helper }) => guard(() => {
-    const camera = context.camera;
-    if (!camera) return text('Select Camera for this prompt in the camera workspace first.', true);
-    const region = panelState.region(camera);
+  }, async ({ include_helper }) => guard(async () => {
+    const camera = await selectedCamera(context);
+    const region = await context.device.region(camera);
     return text({ camera, region, ...(region && include_helper ? { helper: regionCallback(camera, region) } : {}) });
   })());
 
   server.registerTool('get_sample_frames', {
-    description: 'A current preview frame and its geometry from the selected camera. Before analysis it is raw camera video; while analysis runs it is processed video. The header kind identifies raw or processed.',
+    description: 'A current frame and its geometry from the selected camera, as ThorVision Desktop shows it. While an analysis runs it is the processed preview. The header kind identifies raw or processed.',
     annotations: { readOnlyHint: true },
-  }, guard(async () => {
-    const frame = await context.device.previewFrame(context.camera);
-    if (!frame) return text('No live preview frame is available yet. Select a connected camera and check that it is streaming. Preview frames fit within the advertised processing dimensions; the header retains the source geometry and identifies raw or processed video. Device tests use a deterministic fixture, not these camera frames.');
-    return {
-      content: [
-        { type: 'text', text: JSON.stringify(frame.header) },
-        { type: 'image', data: frame.jpeg.toString('base64'), mimeType: 'image/jpeg' },
-      ],
-    };
-  }));
+  }, guard(() => sampleFrames(context)));
 
   server.registerTool('read_project', {
     description: 'Read a file of the extension project, or list it when path is a directory or empty.',
@@ -371,7 +414,6 @@ export function createServer(context: ToolContext): McpServer {
       if (session && turn && context.lastWrite.revision)
         recordBridgeEdit(context.workspace, session, turn.id, context.lastWrite.revision);
     }
-    candidateClaimed = true;
     record(context, { event: 'write', path });
     return text(`wrote ${path} (${Buffer.byteLength(content)} bytes)`);
   })());
@@ -381,7 +423,6 @@ export function createServer(context: ToolContext): McpServer {
   }, guard(async () => {
     await checkOperation(true);
     const directory = projectPath(context, '');
-    candidateClaimed = true;
     const { problems } = validateManifest(directory, sdkVersion(context));
     if (problems.length) return text({ valid: false, problems }, true);
     const digest = sealCandidate(context);
@@ -401,7 +442,6 @@ export function createServer(context: ToolContext): McpServer {
       await checkOperation();
       if (input.submitted_prompt && context.lastWrite?.revision && context.lastWrite.revision === draftRevision(projectPath(context, '')))
         context.lastWrite.prompt = { text: input.submitted_prompt, origin: 'agent_tool' };
-      candidateClaimed = true;
       return prepareExtension(context, progress, extra.signal);
     })();
   };
@@ -417,7 +457,7 @@ export function createServer(context: ToolContext): McpServer {
 
   server.registerTool('test_candidate', {
     description: 'Upload the package and run it in the device sandbox on the deterministic fixture. Returns the test report; Apply requires a passing report for this exact digest.',
-  }, guard(async () => { await checkOperation(true); candidateClaimed = true; return testCandidate(context, 'test'); }));
+  }, guard(async () => { await checkOperation(true); return testCandidate(context, 'test'); }));
 
   server.registerTool('get_validation_report', {
     description: 'Test and preparation reports recorded for this extension project, newest first, or the one for a digest.',
@@ -437,14 +477,14 @@ export function createServer(context: ToolContext): McpServer {
 
 export function contextFromEnvironment(): ToolContext {
   const workspace = process.env.THORVISION_WORKSPACE;
-  const url = process.env.THORVISION_FRAMELAB_URL || process.env.THORVISION_EXTENSIONS_URL;
-  if (!workspace || !url) throw new Error('THORVISION_WORKSPACE and THORVISION_FRAMELAB_URL (or legacy THORVISION_EXTENSIONS_URL) are required');
+  if (process.env.THORVISION_FRAMELAB_URL || process.env.THORVISION_EXTENSIONS_URL) throw new Error(DEVICE_URL_REJECTED);
+  if (!workspace) throw new Error('THORVISION_WORKSPACE is required');
   mkdirSync(join(workspace, 'package'), { recursive: true });
   return {
     workspace,
     camera: process.env.THORVISION_CAMERA ?? '',
     authoringSession: process.env.THORVISION_AUTHORING_SESSION,
-    device: new DeviceClient(url),
+    device: new DeviceClient(),
     snapshot: process.env.THORVISION_SDK_SNAPSHOT ?? resolve(import.meta.dirname, '..', '..', 'sdk-snapshot'),
   };
 }
@@ -452,8 +492,7 @@ export function contextFromEnvironment(): ToolContext {
 export async function startStdioServer(): Promise<void> {
   const server = createServer(contextFromEnvironment());
   await server.connect(new StdioServerTransport());
-  // The SDK stdio transport does not close itself on EOF. A live-view HTTP
-  // listener would otherwise outlive the native agent that owns this session.
+  // The SDK stdio transport does not close itself on EOF; close with the agent that owns this session.
   process.stdin.once('end', () => { void server.close(); });
   process.once('SIGTERM', () => { void server.close(); });
   process.once('SIGINT', () => { void server.close(); });

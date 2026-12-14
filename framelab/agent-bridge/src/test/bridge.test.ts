@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { PassThrough } from 'node:stream';
 import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -10,6 +9,8 @@ import { Bridge, PROTOCOL_VERSION, thorvisionTool } from '../main.js';
 import type { AgentAdapter, AgentEvent, AgentId, PermissionAsker } from '../types.js';
 import { SDK_SNAPSHOT } from '../adapters/common.js';
 import { seal } from '../package.js';
+import { DEVICE_URL_REJECTED } from '../gateway.js';
+import { startGateway } from './fake-gateway.js';
 
 function pair() {
   const toBridge = new PassThrough();
@@ -66,20 +67,17 @@ describe('JSON-RPC peer', () => {
 describe('Bridge', () => {
   it('enforces preparation after edits for every provider even when the model omits the preparation tool', async () => {
     let directory = '';
-    const calls: string[] = [];
-    const device = createServer((request, response) => {
-      request.resume();
-      request.on('end', () => {
-        const path = request.url!;
-        calls.push(path);
-        const digest = seal(directory);
-        const result = path === '/analytics/v1/packages' ? { digest } :
-          { id: 'job', state: 'succeeded', report: { digest, passed: true, frames: 12 } };
-        response.writeHead(200, { 'content-type': 'application/json' });
-        response.end(JSON.stringify(result));
-      });
-    });
-    await new Promise<void>((resolve) => device.listen(0, '127.0.0.1', resolve));
+    // The bridge's own DeviceClient finds this fake gateway through THORVISION_GATEWAY_FILE.
+    const gateway = await startGateway();
+    const previous = process.env.THORVISION_GATEWAY_FILE;
+    process.env.THORVISION_GATEWAY_FILE = gateway.file;
+    gateway.handler = (request, reply) => {
+      const digest = seal(directory);
+      reply(200, request.path === '/framelab/v1/packages' ? { digest } :
+        { id: 'job', state: 'succeeded', report: { digest, passed: true, frames: 12 } });
+      return true;
+    };
+    const calls = () => gateway.calls();
     const { bridge, client } = pair();
     const adapters = { codex: new FakeAdapter('codex'), claude: new FakeAdapter('claude'), gemini: new FakeAdapter('gemini') };
     new Bridge(bridge, adapters);
@@ -92,17 +90,19 @@ describe('Bridge', () => {
         cpSync(join(SDK_SNAPSHOT, 'examples', 'moving_green_box'), directory, { recursive: true });
         adapters[agent].beforeSend = () => writeFileSync(join(directory, 'processor.py'),
           readFileSync(join(directory, 'processor.py'), 'utf8') + '\n# model edit without calling prepare\n');
-        const { sessionId } = await client.request('session.create', { agent, camera: 'c', workspace,
-          extensionsUrl: `http://127.0.0.1:${(device.address() as any).port}/analytics` });
-        calls.length = 0;
+        const { sessionId } = await client.request('session.create', { agent, camera: 'c', workspace });
+        gateway.requests.length = 0;
         await client.request('session.prompt', { sessionId, text: 'Draw boxes' });
-        assert.equal(calls.filter((path) => path.endsWith('/prepare')).length, 1);
-        assert.equal(calls.filter((path) => path.endsWith('/test')).length, 1);
+        assert.equal(calls().filter((path) => path.endsWith('/prepare')).length, 1);
+        assert.equal(calls().filter((path) => path.endsWith('/test')).length, 1);
         const sessionEvents = events.filter((event) => event.sessionId === sessionId);
         assert.equal(sessionEvents.at(-1).type, 'completed');
         assert.ok(sessionEvents.some((event) => event.type === 'progress' && event.text.includes('Ready to apply')));
       }
-    } finally { bridge.close(); client.close(); device.close(); }
+    } finally {
+      bridge.close(); client.close(); await gateway.close();
+      if (previous === undefined) delete process.env.THORVISION_GATEWAY_FILE; else process.env.THORVISION_GATEWAY_FILE = previous;
+    }
   });
   it('matches ThorVision tools however the provider names them', () => {
     assert.equal(thorvisionTool({ tool: 'mcp__thorvision__write_project', title: '' }), 'write_project');
@@ -122,17 +122,22 @@ describe('Bridge', () => {
     assert.equal((await client.request('agents.discover')).length, 3);
     assert.equal((await client.request('agent.accountStatus', { agent: 'codex' })).billing, 'Test plan');
     await assert.rejects(client.request('session.create', { agent: 'codex', camera: 'c' }));
+    // A leftover device address is refused with the instruction to use ThorVision Desktop.
+    await assert.rejects(client.request('session.create', { agent: 'codex', camera: 'c', workspace, extensionsUrl: 'http://127.0.0.1:1' }),
+      (error: RpcError) => error.message === DEVICE_URL_REJECTED);
+    await assert.rejects(client.request('package.prepare', { digest: 'a'.repeat(64), extensionsUrl: 'http://127.0.0.1:1' }),
+      (error: RpcError) => error.message === DEVICE_URL_REJECTED);
 
     const events: any[] = [];
     client.onNotification((method, params) => method === 'session.event' && events.push(params));
-    const { sessionId } = await client.request('session.create', { agent: 'codex', camera: 'c', workspace, extensionsUrl: 'http://127.0.0.1:1' });
+    const { sessionId } = await client.request('session.create', { agent: 'codex', camera: 'c', workspace });
     assert.deepEqual(await client.request('session.prompt', { sessionId, text: 'hi' }), { stopReason: 'end_turn' });
     assert.deepEqual(adapter.decisions, [true, false]);
     assert.ok(events.every((event) => event.sessionId === sessionId && event.agent === 'codex'));
     assert.ok(events.some((event) => event.type === 'message' && event.text === 'echo hi'));
 
     // "ask" mode routes ThorVision tool permission to the user.
-    const asked = await client.request('session.create', { agent: 'codex', camera: 'c', workspace, extensionsUrl: 'http://127.0.0.1:1', approval: 'ask' });
+    const asked = await client.request('session.create', { agent: 'codex', camera: 'c', workspace, approval: 'ask' });
     client.onNotification((method, params) => {
       if (method === 'session.event' && params.type === 'permissionRequested') void client.request('permission.respond', { requestId: params.requestId, allow: false });
     });

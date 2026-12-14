@@ -1,12 +1,11 @@
 import { z } from 'zod';
 
+// Schema of an area drawn in ThorVision Desktop (GET /desktop/v1/cameras/{id}/region). The bridge
+// does not store areas; it checks what Desktop returns and generates the package helper from it.
 // Coordinates are fractions of the uncropped source frame, measured from its top-left corner.
 const unit = z.number().min(0).max(1);
 const dimension = z.number().int().min(1).max(65535);
 export const regionSource = z.tuple([dimension, dimension]);
-export function sameAspect([w, h]: [number, number], [w2, h2]: [number, number]) {
-  return w * h2 === w2 * h;
-}
 const point = z.tuple([unit, unit]);
 const positiveUnit = unit.gt(0);
 type Point = z.infer<typeof point>;
@@ -58,5 +57,4 @@ export const regionGeometry = z.discriminatedUnion('kind', [
   }
 });
 
-export const regionRequest = z.object({ camera: z.string().min(1).max(1024), region: regionGeometry.nullable() });
 export type CameraRegion = z.infer<typeof regionGeometry>;

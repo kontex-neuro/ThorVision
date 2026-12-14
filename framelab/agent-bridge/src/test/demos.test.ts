@@ -8,6 +8,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { demoAuthoringInstructions, loadDemoCatalog, restoreDemo, verifyDemo } from '../demos.js';
 import { DeviceClient } from '../device.js';
+import { Gateway } from '../gateway.js';
 import { createServer } from '../tools/server.js';
 import { contentDigest, packageDigest, seal } from '../package.js';
 
@@ -79,7 +80,7 @@ it('delivers exact demo routing through MCP initialization without putting it in
   save(f.catalogRoot, 'catalog.json', JSON.stringify({ schema: 'framelab.demo-catalog/1',
     options: f.options.map((item, index) => ({ ...item, prompt: requests[index] })) }));
   const server = createServer({ workspace: f.workspace, camera: '', snapshot: '',
-    device: new DeviceClient('http://127.0.0.1:9/framelab') });
+    device: new DeviceClient(new Gateway({ discoveryFile: join(f.workspace, 'no-gateway.json') })) });
   const client = new Client({ name: 'plain-demo-test', version: '1.0.0' });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await server.connect(serverTransport);

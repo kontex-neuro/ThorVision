@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { DeviceClient } from '../device.js';
+import { Gateway } from '../gateway.js';
 import { SDK_SNAPSHOT, INSTRUCTIONS } from '../adapters/common.js';
 import { finalizeProject, prepareUploaded } from '../preparation.js';
 import { seal } from '../package.js';
@@ -14,7 +15,8 @@ function fixture() {
   const directory = join(workspace, 'package');
   cpSync(join(SDK_SNAPSHOT, 'examples', 'moving_green_box'), directory, { recursive: true });
   const calls: string[] = [];
-  const device = new DeviceClient('http://127.0.0.1:1');
+  // Never reaches a gateway: upload and job are replaced below.
+  const device = new DeviceClient(new Gateway({ discoveryFile: join(workspace, 'no-gateway.json') }));
   let failure = '';
   device.upload = async () => { calls.push('upload'); return { digest: seal(directory) }; };
   device.job = async (kind, digest) => {
@@ -89,12 +91,5 @@ describe('automatic preparation', () => {
   it('shares mandatory preparation instructions across providers', () => {
     assert.match(INSTRUCTIONS, /prepare_extension/);
     assert.match(INSTRUCTIONS, /never ask the user to specify dependency reuse/);
-  });
-
-  it('accepts the device API but rejects credentials, public targets and redirects-by-URL', () => {
-    assert.doesNotThrow(() => new DeviceClient('http://192.168.177.100:8000/analytics'));
-    for (const url of ['http://example.com/analytics', 'http://8.8.8.8/analytics', 'http://user:pass@192.168.1.2/analytics',
-      'http://192.168.1.2/other', 'http://192.168.1.2/analytics?next=http://other'])
-      assert.throws(() => new DeviceClient(url));
   });
 });

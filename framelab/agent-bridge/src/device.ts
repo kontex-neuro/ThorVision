@@ -1,133 +1,101 @@
-// Client for analytics through the pre-deployed device API; loopback APIs support local development.
-import { validateDeviceUrl } from './device-url.js';
+// Device operations through the ThorVision Desktop gateway (gateway.ts). Paths keep the device's
+// shape under the gateway: /framelab/v1/..., /cameras, /version, /digital-io.
+import { Gateway, GatewayError, type ProposalOutcome } from './gateway.js';
 import { PreparationProxy } from './preparation-proxy.js';
 import { digitalIOStatus, unsupportedDigitalIO, type DigitalIOStatus } from './digital-io-schema.js';
+import { regionGeometry, type CameraRegion } from './camera-region.js';
 
-export class DeviceError extends Error {
-  constructor(readonly status: number, message: string) {
-    super(message);
-  }
-}
+/** Kept under its old name for callers; one error class for every gateway failure. */
+export { GatewayError as DeviceError } from './gateway.js';
+
+const FRAMELAB = '/framelab/v1';
+const camera = (id: string) => encodeURIComponent(id);
+
+export interface DesktopFrame { camera: string; jpeg: Buffer; width: number | null; height: number | null; receivedAt: number }
 
 export class DeviceClient {
-  get url(): string { return this.baseUrl; }
-  constructor(private readonly baseUrl: string, private readonly timeoutMs = 15000) {
-    validateDeviceUrl(baseUrl);
-  }
+  constructor(readonly gateway = new Gateway(), private readonly timeoutMs = 15000) {}
 
-  async json(method: string, path: string, body?: Buffer | string, timeoutMs = this.timeoutMs,
+  json(method: string, path: string, body?: Buffer | string, timeoutMs = this.timeoutMs,
     headers: Record<string, string> = {}): Promise<any> {
-    return this.request(this.baseUrl + path, method, body, timeoutMs, headers);
-  }
-
-  private async request(url: string, method: string, body: Buffer | string | undefined, timeoutMs: number,
-    headers: Record<string, string> = {}): Promise<any> {
-    let response: Response;
-    try {
-      response = await fetch(url, {
-        method,
-        body: body === undefined ? undefined : typeof body === 'string' ? body : new Uint8Array(body),
-        headers: { ...headers, ...(body === undefined ? {} : { 'content-type': typeof body === 'string' ? 'application/json' : 'application/gzip' }) },
-        redirect: 'error',
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-    } catch (error) {
-      throw new DeviceError(0, `device extension service unreachable: ${(error as Error).message}`);
-    }
-    let text: string;
-    try {
-      text = await response.text();
-    } catch (error) {
-      throw new DeviceError(0, `device response body transport failed: ${error instanceof Error ? error.message : String(error)}`);
-    }
-    let value: any = null;
-    try {
-      value = text ? JSON.parse(text) : null;
-    } catch {
-      value = { error: text.slice(0, 500) };
-    }
-    if (!response.ok) throw new DeviceError(response.status, value?.error ?? (typeof value?.detail === 'string' ? value.detail : `HTTP ${response.status}`));
-    return value;
+    return this.gateway.json(method, path, { body, timeoutMs, headers });
   }
 
   capabilities() {
-    return this.json('GET', '/v1/capabilities');
+    return this.json('GET', `${FRAMELAB}/capabilities`);
   }
 
-  /** Fixed native capture endpoints on the selected device, independent of recorder ownership. */
-  captureApi(method: 'GET' | 'POST', path: '/version' | '/jpeg' | '/h265', body?: unknown): Promise<unknown> {
-    return this.request(new URL(path, this.baseUrl).href, method,
-      body === undefined ? undefined : JSON.stringify(body), this.timeoutMs);
+  version(): Promise<unknown> {
+    return this.json('GET', '/version');
   }
 
-  /** Root sibling API on the already validated selected device; never a caller-supplied target. */
   async digitalIO(): Promise<DigitalIOStatus> {
     try {
-      return digitalIOStatus.parse(await this.request(new URL('/digital-io', this.baseUrl).href,
-        'GET', undefined, this.timeoutMs));
+      return digitalIOStatus.parse(await this.json('GET', '/digital-io'));
     } catch (error) {
-      if (error instanceof DeviceError && error.status === 404) return unsupportedDigitalIO();
+      if (error instanceof GatewayError && error.code === 'device_error' && error.status === 404) return unsupportedDigitalIO();
       throw error;
     }
   }
 
+  /** One write. Never retried here; the gateway never retries it either. */
   async writeDigitalOutputs(body: { request_id: string; publisher_instance: string; expected_revision: string; mask: number; values: number }): Promise<unknown> {
     try {
-      return await this.request(new URL('/digital-io/outputs', this.baseUrl).href, 'PUT', JSON.stringify(body), 1500);
+      return await this.json('PUT', '/digital-io/outputs', JSON.stringify(body), 5000);
     } catch (error) {
-      if (error instanceof DeviceError && error.status === 0)
-        throw new DeviceError(504, 'Digital I/O write transport failed; completion is uncertain. Do not resend automatically.');
+      if (error instanceof GatewayError && error.code === 'desktop_unreachable')
+        throw new GatewayError(504, 'Digital I/O write transport failed; completion is uncertain. Do not resend automatically.', 'device_unreachable');
       throw error;
     }
   }
 
   state() {
-    return this.json('GET', '/v1/state');
+    return this.json('GET', `${FRAMELAB}/state`);
   }
 
   upload(archive: Buffer) {
-    return this.json('POST', '/v1/packages', archive, 60000);
+    return this.gateway.json('POST', `${FRAMELAB}/packages`, { body: archive, contentType: 'application/octet-stream', timeoutMs: 60000 });
   }
 
   packages() {
-    return this.json('GET', '/v1/packages');
+    return this.json('GET', `${FRAMELAB}/packages`);
   }
 
-  /** The existing camera API is a sibling of /analytics, not an analytics route. */
   async cameras(): Promise<any[]> {
-    const base = new URL(this.baseUrl);
-    if (!['/framelab', '/analytics'].includes(base.pathname.replace(/\/$/, ''))) return [];
-    const result = await this.request(new URL('/cameras', base).href, 'GET', undefined, this.timeoutMs).catch(error => {
-      if (error instanceof DeviceError && error.status === 404 && error.message === 'No camera found') return [];
+    const result = await this.json('GET', '/cameras').catch(error => {
+      if (error instanceof GatewayError && error.code === 'device_error' && error.status === 404 && error.detail === 'No camera found') return [];
       throw error;
     });
-    if (!Array.isArray(result)) throw new DeviceError(0, 'device camera catalog is not an array');
+    if (!Array.isArray(result)) throw new GatewayError(502, 'device camera catalog is not an array', 'invalid_response');
     return result;
   }
 
-  apply(camera: string, digest: string, config: Record<string, unknown>, revision: number, key: string) {
-    return this.json('PUT', `/v1/cameras/${encodeURIComponent(camera)}/extension`,
-      JSON.stringify({ digest, config, revision }), 75000, { 'Idempotency-Key': key });
+  /** Run or switch an analysis: a proposal the user confirms in ThorVision Desktop. */
+  apply(id: string, digest: string, config: Record<string, unknown>, revision: number, key: string, signal?: AbortSignal): Promise<ProposalOutcome> {
+    return this.gateway.propose('PUT', `${FRAMELAB}/cameras/${camera(id)}/extension`,
+      { body: JSON.stringify({ digest, config, revision }), headers: { 'Idempotency-Key': key } }, signal);
   }
 
-  stop(camera: string, revision: number) {
-    return this.json('DELETE', `/v1/cameras/${encodeURIComponent(camera)}/extension?revision=${revision}`);
+  /** Stop an analysis: a proposal the user confirms in ThorVision Desktop. */
+  stop(id: string, revision: number, signal?: AbortSignal): Promise<ProposalOutcome> {
+    return this.gateway.propose('DELETE', `${FRAMELAB}/cameras/${camera(id)}/extension?revision=${revision}`, {}, signal);
   }
 
   cleanupPlan(packages: string[], includeUnusedCache: boolean) {
-    return this.json('POST', '/v1/cleanup/plan', JSON.stringify({ packages, include_unused_cache: includeUnusedCache }));
+    return this.json('POST', `${FRAMELAB}/cleanup/plan`, JSON.stringify({ packages, include_unused_cache: includeUnusedCache }));
   }
 
-  cleanupExecute(id: string) {
-    return this.json('POST', '/v1/cleanup/execute', JSON.stringify({ id }), 75000);
+  /** Delete analyses: a proposal the user confirms in ThorVision Desktop. */
+  cleanupExecute(id: string, signal?: AbortSignal): Promise<ProposalOutcome> {
+    return this.gateway.propose('POST', `${FRAMELAB}/cleanup/execute`, { body: JSON.stringify({ id }) }, signal);
   }
 
   /** Starts a prepare/test job and waits for its report. */
   async job(kind: 'prepare' | 'test', digest: string, timeoutMs = 300000, body?: unknown,
     progress: (message: string) => void = () => {}, signal?: AbortSignal): Promise<any> {
-    const job = await this.json('POST', `/v1/packages/${digest}/${kind}`, body ? JSON.stringify(body) : '');
+    const job = await this.json('POST', `${FRAMELAB}/packages/${digest}/${kind}`, body ? JSON.stringify(body) : undefined);
     const proxy = job.proxy_token ? new PreparationProxy(
-      `${this.baseUrl.replace(/^http/, 'ws')}/v1/jobs/${job.id}/proxy?token=${job.proxy_token}`, progress, signal) : undefined;
+      this.gateway.openWebSocket(`${FRAMELAB}/jobs/${job.id}/proxy`, { token: String(job.proxy_token) }), progress, signal) : undefined;
     const deadline = Date.now() + timeoutMs;
     let current = job;
     try {
@@ -135,9 +103,9 @@ export class DeviceClient {
       while (current.state === 'running') {
         signal?.throwIfAborted();
         proxy?.check();
-        if (Date.now() > deadline) throw new DeviceError(0, `${kind} job ${job.id} did not finish within ${timeoutMs / 1000} s`);
+        if (Date.now() > deadline) throw new GatewayError(0, `${kind} job ${job.id} did not finish within ${timeoutMs / 1000} s`, 'timeout');
         await new Promise((resolve) => setTimeout(resolve, 500));
-        current = await this.json('GET', `/v1/jobs/${job.id}`);
+        current = await this.json('GET', `${FRAMELAB}/jobs/${job.id}`);
         if (current.stage || current.progress) progress(String(current.stage || current.progress));
       }
       return current;
@@ -146,23 +114,51 @@ export class DeviceClient {
     }
   }
 
+  /** Area drawn for this camera in ThorVision Desktop, or null. */
+  async region(id: string): Promise<CameraRegion | null> {
+    const value = await this.json('GET', `/desktop/v1/cameras/${camera(id)}/region`);
+    if (value?.region === null || value?.region === undefined) return null;
+    const parsed = regionGeometry.safeParse(value.region);
+    if (!parsed.success) throw new GatewayError(502, 'ThorVision Desktop returned an area that is not valid: '
+      + parsed.error.issues.map(issue => issue.message).join('; '), 'invalid_response');
+    return parsed.data;
+  }
+
+  /** One JPEG of what Desktop currently shows for this camera. No capture is started. */
+  async frame(id: string): Promise<DesktopFrame> {
+    const response = await this.gateway.bytes('GET', `/desktop/v1/cameras/${camera(id)}/frame`, { timeoutMs: 10000 });
+    const size = jpegSize(response.body);
+    return { camera: id, jpeg: response.body, width: size?.width ?? null, height: size?.height ?? null, receivedAt: Date.now() };
+  }
+
+  /** Desktop version, connection and device, from Desktop itself. */
+  desktopStatus(): Promise<any> {
+    return this.json('GET', '/desktop/v1/status');
+  }
+
+  /** Brings up the FrameLab view in ThorVision Desktop. */
+  focus(id?: string): Promise<unknown> {
+    return this.json('POST', '/desktop/v1/focus', JSON.stringify(id ? { camera: id } : {}));
+  }
+
   /** One processed-preview message (TVP1 header + JPEG) for a camera, if analytics is running there. */
-  async previewFrame(camera: string, timeoutMs = 4000): Promise<{ header: any; jpeg: Buffer } | null> {
-    const url = this.baseUrl.replace(/^http/, 'ws') + `/v1/cameras/${encodeURIComponent(camera)}/preview`;
+  async previewFrame(id: string, timeoutMs = 4000): Promise<{ header: any; jpeg: Buffer } | null> {
+    const socket = this.gateway.openWebSocket(`${FRAMELAB}/cameras/${camera(id)}/preview`);
     return await new Promise((resolve) => {
-      const socket = new WebSocket(url);
       socket.binaryType = 'arraybuffer';
       const timer = setTimeout(() => {
         socket.close();
         resolve(null);
       }, timeoutMs);
       socket.onmessage = (event) => {
+        if (typeof event.data === 'string') return;
         const data = Buffer.from(event.data as ArrayBuffer);
         clearTimeout(timer);
         socket.close();
         if (data.subarray(0, 4).toString() !== 'TVP1') return resolve(null);
         const size = data.readUInt32LE(4);
-        resolve({ header: JSON.parse(data.subarray(8, 8 + size).toString()), jpeg: data.subarray(8 + size) });
+        try { resolve({ header: JSON.parse(data.subarray(8, 8 + size).toString()), jpeg: data.subarray(8 + size) }); }
+        catch { resolve(null); }
       };
       socket.onerror = () => {
         clearTimeout(timer);
@@ -170,4 +166,20 @@ export class DeviceClient {
       };
     });
   }
+}
+
+/** Width and height from a JPEG's start-of-frame marker; null when not found. */
+export function jpegSize(data: Buffer): { width: number; height: number } | null {
+  if (data.length < 4 || data[0] !== 0xff || data[1] !== 0xd8) return null;
+  let offset = 2;
+  while (offset + 9 < data.length) {
+    if (data[offset] !== 0xff) return null;
+    const marker = data[offset + 1];
+    if (marker === 0xd8 || (marker >= 0xd0 && marker <= 0xd7) || marker === 0x01) { offset += 2; continue; }
+    const length = data.readUInt16BE(offset + 2);
+    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc)
+      return { height: data.readUInt16BE(offset + 5), width: data.readUInt16BE(offset + 7) };
+    offset += 2 + length;
+  }
+  return null;
 }

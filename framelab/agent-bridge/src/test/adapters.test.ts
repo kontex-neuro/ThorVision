@@ -14,7 +14,7 @@ import { thorvisionTool } from '../main.js';
 import type { AgentEvent, PermissionAsker, SessionOptions } from '../types.js';
 
 const FIXTURES = join(import.meta.dirname, 'fixtures');
-const OPTIONS: SessionOptions = { camera: '/dev/v4l/by-id/cam', workspace: mkdtempSync(join(tmpdir(), 'tv-ws-')), extensionsUrl: 'http://127.0.0.1:1' };
+const OPTIONS: SessionOptions = { camera: '/dev/v4l/by-id/cam', workspace: mkdtempSync(join(tmpdir(), 'tv-ws-')) };
 const policy: PermissionAsker = async (request) => thorvisionTool(request) !== null;
 
 function launcher(fixture: string, scenario: string, argsFile?: string) {

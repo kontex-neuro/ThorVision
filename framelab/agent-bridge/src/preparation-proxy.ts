@@ -1,7 +1,6 @@
 // Temporary byte relay for the device's HTTPS CONNECT proxy. TLS remains end-to-end
 // between the device and the repository; this process sees neither pip config nor TLS keys.
 import { createConnection, type Socket } from 'node:net';
-import { validateDeviceUrl } from './device-url.js';
 
 export const PREPARATION_HOSTS = new Set([
   'pypi.org', 'files.pythonhosted.org', 'github.com', 'release-assets.githubusercontent.com',
@@ -27,16 +26,8 @@ export function decodeProxyChunk(value: unknown): Buffer {
 
 type Connector = (options: { host: string; port: number }) => Socket;
 
-export function validateRelayUrl(value: string): void {
-  const url = new URL(value);
-  if (!['ws:', 'wss:'].includes(url.protocol) || url.username || url.password || url.hash ||
-      !/^\/((?:framelab|analytics)\/)?v1\/jobs\/[a-f0-9]{32}\/proxy$/.test(url.pathname) ||
-      !/^\?token=[a-zA-Z0-9_-]+$/.test(url.search))
-    throw new Error('preparation proxy requires a token-bound device API relay');
-  const prefix = ['/framelab', '/analytics'].find(value => url.pathname.startsWith(value + '/')) ?? '';
-  validateDeviceUrl(url.origin.replace(/^ws/, 'http') + prefix);
-}
-
+/** Relays one job's proxy connections. The WebSocket is opened by the gateway client
+ * (`Gateway.openWebSocket` on the job's proxy route); this class never chooses where it goes. */
 export class PreparationProxy {
   private readonly sockets = new Map<string, Socket>();
   private readonly paused = new Set<Socket>();
@@ -51,10 +42,9 @@ export class PreparationProxy {
   private rejectReady: (error: Error) => void = () => {};
   private readonly abort = () => this.fail(new Error('preparation proxy cancelled'));
 
-  constructor(url: string, progress: (message: string) => void = () => {},
+  constructor(websocket: WebSocket, progress: (message: string) => void = () => {},
     private readonly signal?: AbortSignal, private readonly connector: Connector = createConnection) {
-    validateRelayUrl(url);
-    this.websocket = new WebSocket(url);
+    this.websocket = websocket;
     this.ready = new Promise<void>((resolve, reject) => {
       this.rejectReady = reject;
       const timer = setTimeout(() => this.fail(new Error('preparation proxy connection timed out')), 15000);
