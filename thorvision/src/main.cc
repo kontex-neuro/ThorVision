@@ -114,7 +114,7 @@ int main(int argc, char *argv[])
     AgentActivity framelab_activity;
     ExtensionClientDevice framelab_device(framelab);
     GatewayServer framelab_gateway(
-        framelab_device, framelab_proposals, framelab_activity, QStringLiteral(THORVISION_DESKTOP_VERSION)
+        framelab_device, framelab_proposals, framelab_activity, QString::fromLatin1(THORVISION_DESKTOP_VERSION)
     );
     QObject::connect(
         &framelab,
