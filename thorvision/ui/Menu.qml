@@ -13,7 +13,7 @@ MenuBar {
     // property so it is not added by default; inserted after "File" and taken out again by
     // sync_framelab_menu().
     property bool framelab_menu_shown: false
-    property Menu framelab_menu: Menu {
+    property QtObject framelab_menu: Menu {
         title: qsTr("&View")
 
         Action {

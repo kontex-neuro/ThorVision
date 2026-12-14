@@ -531,7 +531,7 @@ Rectangle {
 
     // A change succeeded when the device state shows it; otherwise, at the timeout, the
     // device's message is the notice.
-    function check_change(final) {
+    function check_change(at_timeout) {
         if (!running_change || !running_change.ended)
             return;
         const s = camera_state(FrameLab.state, running_change.camera);
@@ -540,7 +540,7 @@ Rectangle {
         if (done) {
             running_change = null;
             change_timer.stop();
-        } else if (final) {
+        } else if (at_timeout) {
             notice = running_change.message;
             running_change = null;
         }
@@ -549,7 +549,7 @@ Rectangle {
     // A test passed when the device marks the analysis ready or its report passed. The
     // client's own result line ("Test passed: …", ExtensionClient::watch_job) also counts, in
     // case the package list does not reflect a passed test.
-    function check_test(final) {
+    function check_test(at_timeout) {
         if (local_test_stage !== "checking")
             return;
         const p = find_package(FrameLab.packages, local_test_digest);
@@ -557,7 +557,7 @@ Rectangle {
         if (passed) {
             local_test_stage = "tested";
             test_timer.stop();
-        } else if (final) {
+        } else if (at_timeout) {
             local_test_stage = "failed";
         }
     }
