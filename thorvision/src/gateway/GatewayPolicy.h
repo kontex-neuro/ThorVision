@@ -13,10 +13,14 @@
 //   3. parameters: path parameters, query, content type, body size
 //   4. state: `not_connected`, `unknown_camera`, `busy`
 // JSON bodies are checked separately by validate_body() once the body has arrived.
+//
+// WebSocket upgrades carry the gateway token as the `access_token` query parameter; it is never
+// passed on to the device.
 class GatewayPolicy
 {
 public:
-    enum class Kind { Deny, Forward, Human, Local };
+    // Relay: accepted WebSocket upgrade, relayed to `device_path` on the device.
+    enum class Kind { Deny, Forward, Human, Local, Relay };
 
     enum class Route {
         None,
@@ -37,6 +41,11 @@ public:
         CleanupExecute,   // POST /framelab/v1/cleanup/execute           (human)
         DesktopStatus,    // GET  /desktop/v1/status                     (local)
         DesktopProposal,  // GET  /desktop/v1/proposals/{id}             (local)
+        DesktopRegion,    // GET  /desktop/v1/cameras/{id}/region        (local)
+        DesktopFrame,     // GET  /desktop/v1/cameras/{id}/frame         (local)
+        DesktopFocus,     // POST /desktop/v1/focus                      (local)
+        Preview,          // WS   /framelab/v1/cameras/{id}/preview      (relay, device -> agent)
+        JobProxy,         // WS   /framelab/v1/jobs/{id}/proxy           (relay, both directions)
     };
 
     struct Request {
@@ -64,6 +73,10 @@ public:
         // Device-side FrameLab prefix used for forwarding: "/framelab" or "/analytics"
         // (the path of ExtensionClient::extensions_url()).
         QString device_prefix = QStringLiteral("/framelab");
+        // Open (or accepted and not yet connected) preview relays.
+        int preview_relays = 0;
+        // Jobs with an open (or accepted) proxy relay.
+        QStringList proxy_jobs;
     };
 
     struct Decision {
@@ -78,6 +91,7 @@ public:
         QString camera;         // decoded camera stable_id
         QString digest;         // digest from the path
         qint64 revision = -1;   // revision from the DELETE query
+        QString proxy_token;    // device token of the job proxy (already in device_path)
     };
 
     struct BodyCheck {
@@ -85,10 +99,13 @@ public:
         QString detail;
         QString digest;        // PUT extension
         qint64 revision = -1;  // PUT extension
+        QString camera;        // POST focus: camera named in the body, empty when none
     };
 
     static constexpr qint64 upload_limit = 256LL * 1024 * 1024;
     static constexpr qint64 json_limit = 1024LL * 1024;
+    static constexpr int max_preview_relays = 4;
+    static constexpr int max_proxy_token_length = 256;
 
     static Decision decide(const Request &request, const Snapshot &snapshot);
     static BodyCheck validate_body(Route route, const QByteArray &body);

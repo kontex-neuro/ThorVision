@@ -17,7 +17,18 @@ class QHttpServerRequest;
 class QHttpServerResponder;
 class QNetworkReply;
 class AgentActivity;
+class DesktopStore;
 class Proposals;
+
+// Latest JPEG of a camera from Desktop's own stream, for GET /desktop/v1/cameras/{id}/frame.
+// A later UI package supplies the implementation; the test supplies a fake.
+class FrameSource
+{
+public:
+    virtual ~FrameSource() = default;
+    // Calls `done` once, on the gateway's thread, with the JPEG bytes; empty bytes = no frame.
+    virtual void grab(const QString &camera, std::function<void(QByteArray jpeg)> done) = 0;
+};
 
 // What the gateway needs to know about the device connection. main.cc adapts ExtensionClient
 // (see ExtensionClientDevice.h); the test supplies a fake.
@@ -55,14 +66,29 @@ public:
     QString token() const { return _token; }
     QString discovery_path() const;
 
+    // Optional. Without a store the region route answers `"region": null`; without a frame
+    // source the frame route answers `frame_unavailable`. Not owned.
+    void set_store(DesktopStore *store) { _store = store; }
+    void set_frame_source(FrameSource *source) { _frames = source; }
+
+    static constexpr int frame_timeout_ms = 3000;
+    static constexpr int relay_connect_timeout_ms = 10000;
+    static constexpr int max_relay_message_bytes = 16 * 1024 * 1024;
+
 public slots:
     bool start();
     void stop();
 
 signals:
     void running_changed();
+    // POST /desktop/v1/focus: bring up the FrameLab view; `camera` is empty when none was named.
+    void focus_requested(const QString &camera);
 
 private:
+    struct Relay;
+    struct PendingUpgrade;
+    struct FrameWait;
+
     struct DeviceReply {
         bool transport_failed = false;
         int status = 0;
@@ -88,6 +114,12 @@ private:
     bool _job_polling = false;
     QTimer _job_poll;
 
+    DesktopStore *_store = nullptr;
+    FrameSource *_frames = nullptr;
+    QList<std::shared_ptr<FrameWait>> _frame_waits;
+    QList<std::shared_ptr<PendingUpgrade>> _upgrades;  // accepted, agent handshake not yet done
+    QList<std::shared_ptr<Relay>> _relays;
+
     void handle(const QHttpServerRequest &request, QHttpServerResponder &responder);
     GatewayPolicy::Request policy_request(const QHttpServerRequest &request, bool websocket) const;
     GatewayPolicy::Snapshot snapshot();
@@ -98,6 +130,13 @@ private:
     void note_job_started(const QByteArray &body);
     void note_job_state(const QString &id, int status, const QByteArray &body);
     void poll_job();
+    void answer_local(const GatewayPolicy::Decision &decision, const GatewayPolicy::BodyCheck &check,
+                      const QString &method, const QString &path, QHttpServerResponder &responder);
+    void finish_frame(const std::shared_ptr<FrameWait> &wait, const QByteArray &jpeg);
+    void take_websockets();
+    // Closes both sides; `going_away` when the gateway stops, otherwise a normal close.
+    void end_relay(const std::shared_ptr<Relay> &relay, bool going_away = false);
+    void drop_expired_upgrades();
     void write_discovery();
     void remove_discovery();
     QString device_origin() const;

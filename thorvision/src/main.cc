@@ -23,6 +23,7 @@
 #include "UpdateController.h"
 #include "WebSocketClient.h"
 #include "gateway/AgentActivity.h"
+#include "gateway/DesktopStore.h"
 #include "gateway/ExtensionClientDevice.h"
 #include "gateway/GatewayServer.h"
 #include "gateway/Proposals.h"
@@ -112,10 +113,16 @@ int main(int argc, char *argv[])
     // Loopback gateway for the FrameLab agent bridge; runs only while FrameLab is connected.
     Proposals framelab_proposals;
     AgentActivity framelab_activity;
+    DesktopStore framelab_store(
+        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/framelab-store.json"
+    );
     ExtensionClientDevice framelab_device(framelab);
     GatewayServer framelab_gateway(
         framelab_device, framelab_proposals, framelab_activity, QString::fromLatin1(THORVISION_DESKTOP_VERSION)
     );
+    // No frame source yet: GET /desktop/v1/cameras/{id}/frame answers frame_unavailable until a
+    // UI package supplies one.
+    framelab_gateway.set_store(&framelab_store);
     QObject::connect(
         &framelab,
         &ExtensionClient::connection_changed,
@@ -147,6 +154,7 @@ int main(int argc, char *argv[])
     root_context->setContextProperty("FrameLabProposals", &framelab_proposals);
     root_context->setContextProperty("FrameLabActivity", &framelab_activity);
     root_context->setContextProperty("FrameLabGateway", &framelab_gateway);
+    root_context->setContextProperty("FrameLabStore", &framelab_store);
 
     const QUrl url(QStringLiteral("qrc:/qt/qml/App/Theme/ui/main.qml"));
     QObject::connect(

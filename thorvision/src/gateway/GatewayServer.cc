@@ -2,6 +2,7 @@
 
 #include <QCoreApplication>
 #include <QDateTime>
+#include <QDeadlineTimer>
 #include <QDir>
 #include <QFile>
 #include <QHostAddress>
@@ -13,6 +14,7 @@
 #include <QJsonObject>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QPointer>
 #include <QRandomGenerator>
 #include <QSaveFile>
 #include <QTcpServer>
@@ -21,11 +23,43 @@
 #include <QVariantMap>
 #if defined(QT_WEBSOCKETS_LIB)
 #include <QHttpServerWebSocketUpgradeResponse>
+#include <QWebSocket>
 #endif
 #include <spdlog/spdlog.h>
 
 #include "AgentActivity.h"
+#include "DesktopStore.h"
 #include "Proposals.h"
+
+class QWebSocket;
+
+// GET /desktop/v1/cameras/{id}/frame waiting for the frame source (or its 3 s timeout).
+struct GatewayServer::FrameWait {
+    std::shared_ptr<QHttpServerResponder> responder;
+    QString method;
+    QString path;
+    bool finished = false;
+};
+
+// WebSocket upgrade accepted by the verifier whose agent socket has not arrived yet.
+struct GatewayServer::PendingUpgrade {
+    QString path;  // decoded request path, matched against the agent socket's request URL
+    GatewayPolicy::Decision decision;
+    QDeadlineTimer deadline;
+};
+
+// One agent <-> device WebSocket pair.
+struct GatewayServer::Relay {
+    GatewayPolicy::Route route = GatewayPolicy::Route::None;
+    QString job;
+    QWebSocket *agent = nullptr;
+    QWebSocket *device = nullptr;
+    bool device_open = false;
+    bool ended = false;
+    // Agent -> device messages (job proxy only) that arrived before the device socket opened.
+    QList<QPair<bool, QByteArray>> queued;  // (binary, payload)
+    qint64 queued_bytes = 0;
+};
 
 namespace
 {
@@ -88,6 +122,25 @@ bool usable_idempotency_key(const QByteArray &key)
 const QString uncertain_write = QStringLiteral(
     "No answer from the device. The outcome of this change is uncertain; check the device state before "
     "trying again.");
+
+// Agent -> device bytes buffered while the device socket is still opening (job proxy).
+constexpr qint64 relay_queue_limit = 4LL * 1024 * 1024;
+
+#if defined(QT_WEBSOCKETS_LIB)
+// Closes a relay socket and deletes it once the close handshake is done (or after 5 s).
+void retire(QWebSocket *socket, QWebSocketProtocol::CloseCode code)
+{
+    if (!socket) return;
+    if (socket->state() == QAbstractSocket::ConnectedState) {
+        QObject::connect(socket, &QWebSocket::disconnected, socket, &QObject::deleteLater);
+        QTimer::singleShot(5000, socket, &QObject::deleteLater);
+        socket->close(code);
+    } else {
+        socket->abort();
+        socket->deleteLater();
+    }
+}
+#endif
 }  // namespace
 
 GatewayServer::GatewayServer(GatewayDevice &device, Proposals &proposals, AgentActivity &activity,
@@ -167,12 +220,27 @@ bool GatewayServer::start()
         handle(request, responder);
     });
 #if defined(QT_WEBSOCKETS_LIB)
-    // WebSocket relays are package G2: every upgrade is refused with the policy's answer.
+    // WebSocket upgrades: the policy decides; an accepted upgrade is remembered until its agent
+    // socket arrives through newWebSocketConnection, then relayed to the device. Refused
+    // upgrades never reach the device. One activity row per upgrade.
     http->addWebSocketUpgradeVerifier(this, [this](const QHttpServerRequest &request) {
+        drop_expired_upgrades();
+        const QString path = request.url().path();
         const GatewayPolicy::Decision decision = GatewayPolicy::decide(policy_request(request, true), snapshot());
-        _activity.record(QStringLiteral("WS"), request.url().path(), decision.error, decision.detail);
-        return QHttpServerWebSocketUpgradeResponse::deny(decision.status, error_body(decision.error, decision.detail));
+        if (decision.kind != GatewayPolicy::Kind::Relay) {
+            _activity.record(QStringLiteral("WS"), path, decision.error, decision.detail);
+            return QHttpServerWebSocketUpgradeResponse::deny(decision.status,
+                                                             error_body(decision.error, decision.detail));
+        }
+        auto upgrade = std::make_shared<PendingUpgrade>();
+        upgrade->path = path;
+        upgrade->decision = decision;
+        upgrade->deadline = QDeadlineTimer(relay_connect_timeout_ms);
+        _upgrades.append(upgrade);
+        _activity.record(QStringLiteral("WS"), path, QStringLiteral("ok"));
+        return QHttpServerWebSocketUpgradeResponse::accept();
     });
+    connect(http.get(), &QHttpServer::newWebSocketConnection, this, &GatewayServer::take_websockets);
 #endif
     _port = tcp->serverPort();
     _token = new_token();
@@ -201,6 +269,17 @@ void GatewayServer::stop()
             failed.transport_failed = true;
             it.value()(failed);
         }
+    }
+    {
+        const QList<std::shared_ptr<FrameWait>> waits = _frame_waits;
+        for (const auto &wait : waits) finish_frame(wait, QByteArray());
+        _frame_waits.clear();
+    }
+    _upgrades.clear();
+    {
+        const QList<std::shared_ptr<Relay>> relays = _relays;
+        for (const auto &relay : relays) end_relay(relay, true);
+        _relays.clear();
     }
     _proposals.invalidate_all(tr("The device connection changed before this was confirmed; nothing was changed."));
     _job_poll.stop();
@@ -284,6 +363,15 @@ GatewayPolicy::Snapshot GatewayServer::snapshot()
     snapshot.expected_token = _token;
     snapshot.expected_host = QStringLiteral("127.0.0.1:%1").arg(_port);
     snapshot.device_prefix = device_prefix();
+    // Accepted upgrades count until their relay exists, so a burst of upgrades cannot pass the limits.
+    for (const auto &relay : _relays) {
+        if (relay->route == Route::Preview) ++snapshot.preview_relays;
+        if (relay->route == Route::JobProxy) snapshot.proxy_jobs.append(relay->job);
+    }
+    for (const auto &upgrade : _upgrades) {
+        if (upgrade->decision.route == Route::Preview) ++snapshot.preview_relays;
+        if (upgrade->decision.route == Route::JobProxy) snapshot.proxy_jobs.append(upgrade->decision.id);
+    }
     return snapshot;
 }
 
@@ -309,29 +397,15 @@ void GatewayServer::handle(const QHttpServerRequest &request, QHttpServerRespond
     }
 
     if (decision.kind == GatewayPolicy::Kind::Local) {
-        if (decision.route == Route::DesktopStatus) {
-            QJsonObject object;
-            object.insert(QStringLiteral("desktop"), _version);
-            object.insert(QStringLiteral("device"), QUrl(_device.base_url()).host());
-            object.insert(QStringLiteral("connected"), _device.connected());
-            write_json(responder, 200, QJsonDocument(object).toJson(QJsonDocument::Compact));
-            _activity.record(method, path, QStringLiteral("ok"));
-            return;
-        }
-        // Route::DesktopProposal
-        if (!_proposals.contains(decision.id)) {
-            const QString detail = tr("Unknown proposal.");
-            write_error(responder, 404, QStringLiteral("unsupported_operation"), detail);
-            _activity.record(method, path, QStringLiteral("unsupported_operation"), detail);
-            return;
-        }
-        const Proposals::Entry entry = _proposals.entry(decision.id);
-        QJsonObject object;
-        object.insert(QStringLiteral("proposal"), entry.id);
-        object.insert(QStringLiteral("status"), entry.status);
-        object.insert(QStringLiteral("detail"), entry.detail);
-        write_json(responder, 200, QJsonDocument(object).toJson(QJsonDocument::Compact));
-        _activity.record(method, path, QStringLiteral("ok"));
+        answer_local(decision, check, method, path, responder);
+        return;
+    }
+
+    if (decision.kind == GatewayPolicy::Kind::Relay) {
+        // Relays are only reached through the WebSocket upgrade verifier.
+        const QString detail = tr("This route is only available as a WebSocket connection.");
+        write_error(responder, 404, QStringLiteral("unsupported_operation"), detail);
+        _activity.record(method, path, QStringLiteral("unsupported_operation"), detail);
         return;
     }
 
@@ -534,3 +608,230 @@ void GatewayServer::poll_job()
                     if (!reply.transport_failed) note_job_state(id, reply.status, reply.body);
                 });
 }
+
+void GatewayServer::answer_local(const GatewayPolicy::Decision &decision, const GatewayPolicy::BodyCheck &check,
+                                 const QString &method, const QString &path, QHttpServerResponder &responder)
+{
+    switch (decision.route) {
+    case Route::DesktopStatus: {
+        QJsonObject object;
+        object.insert(QStringLiteral("desktop"), _version);
+        object.insert(QStringLiteral("device"), QUrl(_device.base_url()).host());
+        object.insert(QStringLiteral("connected"), _device.connected());
+        write_json(responder, 200, QJsonDocument(object).toJson(QJsonDocument::Compact));
+        _activity.record(method, path, QStringLiteral("ok"));
+        return;
+    }
+    case Route::DesktopProposal: {
+        if (!_proposals.contains(decision.id)) {
+            const QString detail = tr("Unknown proposal.");
+            write_error(responder, 404, QStringLiteral("unsupported_operation"), detail);
+            _activity.record(method, path, QStringLiteral("unsupported_operation"), detail);
+            return;
+        }
+        const Proposals::Entry entry = _proposals.entry(decision.id);
+        QJsonObject object;
+        object.insert(QStringLiteral("proposal"), entry.id);
+        object.insert(QStringLiteral("status"), entry.status);
+        object.insert(QStringLiteral("detail"), entry.detail);
+        write_json(responder, 200, QJsonDocument(object).toJson(QJsonDocument::Compact));
+        _activity.record(method, path, QStringLiteral("ok"));
+        return;
+    }
+    case Route::DesktopRegion: {
+        const QJsonObject region = _store ? _store->region_json(decision.camera) : QJsonObject();
+        QJsonObject object;
+        object.insert(QStringLiteral("camera"), decision.camera);
+        object.insert(QStringLiteral("region"), region.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(region));
+        write_json(responder, 200, QJsonDocument(object).toJson(QJsonDocument::Compact));
+        _activity.record(method, path, QStringLiteral("ok"));
+        return;
+    }
+    case Route::DesktopFrame: {
+        auto wait = std::make_shared<FrameWait>();
+        wait->method = method;
+        wait->path = path;
+        if (!_frames) {
+            wait->responder = std::make_shared<QHttpServerResponder>(std::move(responder));
+            finish_frame(wait, QByteArray());
+            return;
+        }
+        wait->responder = std::make_shared<QHttpServerResponder>(std::move(responder));
+        _frame_waits.append(wait);
+        QTimer::singleShot(frame_timeout_ms, this, [this, wait] { finish_frame(wait, QByteArray()); });
+        QPointer<GatewayServer> guard(this);
+        _frames->grab(decision.camera, [guard, wait](QByteArray jpeg) {
+            if (guard) guard->finish_frame(wait, jpeg);
+        });
+        return;
+    }
+    case Route::DesktopFocus: {
+        if (!check.camera.isEmpty() && !_device.camera_ids().contains(check.camera)) {
+            const QString detail = tr("Camera \"%1\" is not in the current camera list.").arg(check.camera);
+            write_error(responder, 404, QStringLiteral("unknown_camera"), detail);
+            _activity.record(method, path, QStringLiteral("unknown_camera"), detail);
+            return;
+        }
+        emit focus_requested(check.camera);
+        write_json(responder, 200, QByteArrayLiteral(R"({"ok":true})"));
+        _activity.record(method, path, QStringLiteral("ok"));
+        return;
+    }
+    default: {
+        const QString detail = tr("Not a gateway route.");
+        write_error(responder, 404, QStringLiteral("unsupported_operation"), detail);
+        _activity.record(method, path, QStringLiteral("unsupported_operation"), detail);
+        return;
+    }
+    }
+}
+
+void GatewayServer::finish_frame(const std::shared_ptr<FrameWait> &wait, const QByteArray &jpeg)
+{
+    if (!wait || wait->finished) return;
+    wait->finished = true;
+    _frame_waits.removeAll(wait);
+    if (jpeg.isEmpty()) {
+        const QString detail = tr("Desktop has no current frame from this camera.");
+        write_error(*wait->responder, 503, QStringLiteral("frame_unavailable"), detail);
+        _activity.record(wait->method, wait->path, QStringLiteral("frame_unavailable"), detail);
+        return;
+    }
+    QHttpHeaders headers;
+    headers.append(QHttpHeaders::WellKnownHeader::ContentType, "image/jpeg");
+    wait->responder->write(jpeg, headers, QHttpServerResponder::StatusCode::Ok);
+    _activity.record(wait->method, wait->path, QStringLiteral("ok"));
+}
+
+void GatewayServer::drop_expired_upgrades()
+{
+    for (qsizetype i = _upgrades.size() - 1; i >= 0; --i)
+        if (_upgrades[i]->deadline.hasExpired()) _upgrades.removeAt(i);
+}
+
+#if defined(QT_WEBSOCKETS_LIB)
+void GatewayServer::take_websockets()
+{
+    drop_expired_upgrades();
+    while (_http && _http->hasPendingWebSocketConnections()) {
+        std::unique_ptr<QWebSocket> taken = _http->nextPendingWebSocketConnection();
+        if (!taken) break;
+        QWebSocket *agent = taken.release();
+        agent->setParent(nullptr);
+
+        // Match the socket to the upgrade the verifier accepted.
+        const QString path = agent->requestUrl().path();
+        std::shared_ptr<PendingUpgrade> upgrade;
+        for (qsizetype i = 0; i < _upgrades.size(); ++i) {
+            if (_upgrades[i]->path == path) {
+                upgrade = _upgrades.takeAt(i);
+                break;
+            }
+        }
+        if (!upgrade) {
+            spdlog::warn("FrameLab gateway: WebSocket without an accepted upgrade; closed");
+            retire(agent, QWebSocketProtocol::CloseCodePolicyViolated);
+            continue;
+        }
+
+        auto relay = std::make_shared<Relay>();
+        relay->route = upgrade->decision.route;
+        relay->job = upgrade->decision.id;
+        relay->agent = agent;
+        relay->device = new QWebSocket();
+        agent->setMaxAllowedIncomingMessageSize(max_relay_message_bytes);
+        relay->device->setMaxAllowedIncomingMessageSize(max_relay_message_bytes);
+        _relays.append(relay);
+        const std::weak_ptr<Relay> weak = relay;
+        QWebSocket *device = relay->device;
+
+        const auto end = [this, weak] {
+            if (auto r = weak.lock()) end_relay(r);
+        };
+        connect(agent, &QWebSocket::disconnected, this, end);
+        connect(device, &QWebSocket::disconnected, this, end);
+        connect(device, &QWebSocket::errorOccurred, this, end);
+
+        // Device -> agent, unchanged.
+        connect(device, &QWebSocket::binaryMessageReceived, this, [weak](const QByteArray &message) {
+            if (auto r = weak.lock(); r && r->agent) r->agent->sendBinaryMessage(message);
+        });
+        connect(device, &QWebSocket::textMessageReceived, this, [weak](const QString &message) {
+            if (auto r = weak.lock(); r && r->agent) r->agent->sendTextMessage(message);
+        });
+
+        // Agent -> device, job proxy only; the preview is read only and agent messages are dropped.
+        if (relay->route == Route::JobProxy) {
+            const auto forward = [this, weak](bool binary, const QByteArray &payload) {
+                auto r = weak.lock();
+                if (!r || !r->device) return;
+                if (r->device_open) {
+                    if (binary)
+                        r->device->sendBinaryMessage(payload);
+                    else
+                        r->device->sendTextMessage(QString::fromUtf8(payload));
+                    return;
+                }
+                r->queued_bytes += payload.size();
+                if (r->queued_bytes > relay_queue_limit) {
+                    end_relay(r);
+                    return;
+                }
+                r->queued.append({binary, payload});
+            };
+            connect(agent, &QWebSocket::binaryMessageReceived, this,
+                    [forward](const QByteArray &message) { forward(true, message); });
+            connect(agent, &QWebSocket::textMessageReceived, this,
+                    [forward](const QString &message) { forward(false, message.toUtf8()); });
+        }
+
+        connect(device, &QWebSocket::connected, this, [weak] {
+            auto r = weak.lock();
+            if (!r || !r->device) return;
+            r->device_open = true;
+            for (const auto &message : std::as_const(r->queued)) {
+                if (message.first)
+                    r->device->sendBinaryMessage(message.second);
+                else
+                    r->device->sendTextMessage(QString::fromUtf8(message.second));
+            }
+            r->queued.clear();
+            r->queued_bytes = 0;
+        });
+        QTimer::singleShot(relay_connect_timeout_ms, device, [this, weak] {
+            auto r = weak.lock();
+            if (r && !r->device_open) {
+                spdlog::warn("FrameLab gateway: the device did not open the WebSocket relay in time");
+                end_relay(r);
+            }
+        });
+
+        // Same path on the device; the gateway's access_token is not part of device_path.
+        QString origin = device_origin();
+        if (origin.startsWith(QLatin1String("https:")))
+            origin.replace(0, 5, QStringLiteral("wss"));
+        else if (origin.startsWith(QLatin1String("http:")))
+            origin.replace(0, 4, QStringLiteral("ws"));
+        device->open(QUrl::fromEncoded((origin + upgrade->decision.device_path).toUtf8()));
+    }
+}
+
+void GatewayServer::end_relay(const std::shared_ptr<Relay> &relay, bool going_away)
+{
+    if (!relay || relay->ended) return;
+    relay->ended = true;
+    _relays.removeAll(relay);
+    const auto code = going_away ? QWebSocketProtocol::CloseCodeGoingAway : QWebSocketProtocol::CloseCodeNormal;
+    for (QWebSocket *socket : {relay->agent, relay->device}) {
+        if (!socket) continue;
+        QObject::disconnect(socket, nullptr, this, nullptr);
+        retire(socket, code);
+    }
+    relay->agent = nullptr;
+    relay->device = nullptr;
+    relay->queued.clear();
+}
+#else
+void GatewayServer::take_websockets() {}
+void GatewayServer::end_relay(const std::shared_ptr<Relay> &, bool) {}
+#endif
