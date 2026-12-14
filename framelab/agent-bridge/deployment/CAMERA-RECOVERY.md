@@ -1,5 +1,8 @@
 # Camera connection and analysis recovery
 
+Historical: this describes the local controller and WebUI that the bridge no longer ships.
+Camera connection, preview and the review of Run, Stop and Delete are now in ThorVision Desktop.
+
 The local controller owns camera selection and preview transport. The WebUI and
 Claude mod use the same connection and analysis status. Discovery, preview
 availability, and a saved analysis fault describe different conditions.

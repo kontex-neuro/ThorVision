@@ -3,12 +3,14 @@
 The selected-device [digital I/O tools](DIGITAL-IO.md) read the supported hardware profile's input/output latch bits and perform one revision-checked output write through the existing device API. Protocol4 uses the box-numbered eight-channel map; legacy protocol1 retains its four-channel mask. Callback sandbox permissions and package activation controls are unchanged.
 
 For reproducible native-agent installation, use the [standalone deployment recipe](deployment/README.md)
-and [deployment material map](deployment/MATERIALS.md). It packages MCP, the browser UI, SDK reference
+and [deployment material map](deployment/MATERIALS.md). It packages MCP, SDK reference
 and portable skill independently of the desktop provider adapters. The instructions below also cover
 the original desktop bridge/development mode.
 
-See [camera connection and analysis recovery](deployment/CAMERA-RECOVERY.md) for
-reconnect behavior, preview retries and reviewed restart of a stopped analysis.
+The bridge reaches the device only through ThorVision Desktop. It reads the Desktop gateway's discovery file (`~/.thorvision/framelab-gateway.json`, or the file named by `THORVISION_GATEWAY_FILE`) on every call and talks to that loopback gateway with its token. It takes no device address: a `--device-url` option, `THORVISION_FRAMELAB_URL`, `THORVISION_EXTENSIONS_URL` or an `extensionsUrl` request parameter is refused with a sentence asking the user to start ThorVision Desktop and connect the device there. When Desktop is not running, every device tool answers "ThorVision Desktop is not running" without any network request. The FrameLab panel, camera frames and areas, and the user's confirmation of Run, Stop and Delete are in ThorVision Desktop; the bridge no longer serves a web panel.
+
+See [camera connection and analysis recovery](deployment/CAMERA-RECOVERY.md) for the
+earlier local-panel recovery behaviour; camera connection is now handled in ThorVision Desktop.
 
 Node.js/TypeScript companion that ThorVision launches with `QProcess`
 (`AgentBridgeClient`). It speaks one versioned JSON-RPC protocol over stdio to
@@ -46,10 +48,11 @@ through Gemini's own runtime.
 
 Requests: `bridge.initialize {protocolVersion}`, `agents.discover`,
 `agent.connect|accountStatus|login|disconnect {agent}`,
-`session.create {agent, camera, workspace, extensionsUrl, approval}`,
+`session.create {agent, camera, workspace, approval}`,
 `session.prompt {sessionId, text}`, `session.cancel`, `session.close`,
 `permission.respond {requestId, allow}`.
-Uploaded packages use `package.prepare {digest, extensionsUrl}` and `package.cancel`;
+Uploaded packages use `package.prepare {digest}` and `package.cancel`; an `extensionsUrl`
+parameter is refused because the device is reached through ThorVision Desktop;
 `package.progress {text}` notifications describe validation/preparation/testing without a model call.
 Notifications: `session.event {sessionId, agent, type, ...}` with `type` one of
 `message`, `progress`, `toolStarted`, `toolFinished`, `permissionRequested`,
@@ -189,10 +192,12 @@ These checks do not claim new live model sessions for all three providers.
 
 ## Standalone Claude control mod
 
-`plugins/thorvision-framelab` adds native Claude Code controls and a larger browser
-live view using this same MCP server and the device API. ThorVision desktop and
-SSH are not needed. See that folder's `README.md` for the launcher, design,
-operation lifecycle and trusted-local security boundary.
+`plugins/thorvision-framelab` registers this same MCP server for Claude Code. Its
+native camera pane used the local control server, which has been removed; until the
+mod is reworked onto ThorVision Desktop, use the FrameLab view in ThorVision Desktop.
+See that folder's `README.md`.
+
+The verification record below describes the earlier panel-based version.
 
 Verification on 2026-10-28 passed 51 bridge tests and 3 native mod interaction
 tests. A real Claude Pro session created and prepared an SDK rendering callback;

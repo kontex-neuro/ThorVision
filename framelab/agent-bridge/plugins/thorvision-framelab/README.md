@@ -1,16 +1,18 @@
 # ThorVision FrameLab control mod
 
-Use `/framelab` to watch and control cameras inside Claude Code Desktop or open the separate web GUI. The developer deploys and maintains the device analytics service. The mod connects through its API.
+**Current state:** the FrameLab MCP now reaches the device only through ThorVision Desktop, and the local control server and web GUI that this mod's camera pane used have been removed. The MCP tools work from Claude Code once ThorVision Desktop is running and connected to the device; the native pane below does not work until it is reworked onto ThorVision Desktop. Use the FrameLab view in ThorVision Desktop for cameras, preview and the confirmation of Run, Stop and Delete. The rest of this file describes the earlier pane.
+
+Use `/framelab` to watch and control cameras inside Claude Code Desktop.
 
 ## Start
 
-Requires Node.js 22+, Claude Code **2.1.312+**, and this repository's built `agent-bridge` with its SDK snapshot and `control-ui` directory.
+Requires Node.js 22+, Claude Code **2.1.312+**, this repository's built `agent-bridge` with its SDK snapshot, and ThorVision Desktop running and connected to the device.
 
-For a persistent installation, add `agent-bridge/plugins` as a local marketplace, then install with the runtime, device and workspace paths:
+For a persistent installation, add `agent-bridge/plugins` as a local marketplace, then install with the runtime and workspace paths. No device address is configured; the device is reached through ThorVision Desktop:
 
 ```powershell
 claude plugin marketplace add C:\path\to\agent-bridge\plugins
-claude plugin install framelab@thorvision-experimental --scope user --config "bridge_dir=C:/path/to/agent-bridge" --config "device_url=http://DEVICE:8000/framelab" --config "workspace=C:/Your/AnalyticsProject"
+claude plugin install framelab@thorvision-experimental --scope user --config "bridge_dir=C:/path/to/agent-bridge" --config "workspace=C:/Your/AnalyticsProject"
 ```
 
 Type `/framelab`. That exact command is the only launcher. The complete FrameLab installer supplies a static bare `/framelab` skill template outside this plugin; the mod handles the command natively, so opening never starts a model turn. For a plugin-only installation without that template, the mod registers the bare `framelab` name once at session start, only when the host's command list shows it is absent. The plugin ships no other start, sidebar or close commands. Change saved settings through `/plugin configure framelab@thorvision-experimental`.
@@ -22,7 +24,7 @@ In Claude Code Desktop, the **ThorVision FrameLab** pane opens beside chat. Choo
 For development with a source plugin, run `npm ci` and `npm run build` in `agent-bridge` if needed. Sign in using Claude Code's normal login flow, then:
 
 ```powershell
-.\scripts\start-claude-control.ps1 -DeviceUrl http://DEVICE:8000/framelab -Workspace C:\Your\AnalyticsProject
+.\scripts\start-claude-control.ps1 -Workspace C:\Your\AnalyticsProject
 ```
 
 Use `-ClaudeExecutable C:\path\to\claude.exe` for a separate installation. The launcher checks the version and inherits Claude's configured account and billing method; the mod never stores provider credentials. Existing API-key configuration still means API billing.

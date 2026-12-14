@@ -55,7 +55,7 @@ The older audit below remains historical context, not the current deployment pin
 - Recorded baseline: 57581b8e8d294b895a9dab6ed4dc5c961b2c3f9f, published after the Nov3 audit.
 - Canonical runtime: `extensions/runtime/thorvision_runtime/` (ingest/decode/worker/sandbox/store/preparation/proxy/cleanup/server).
 - SDK and examples: `extensions/sdk/`.
-- Device gateway: `src/api/framelab_proxy.py`, mounted by `src/server.py`; native clients use `http://DEVICE_IP:8000/framelab`.
+- Device gateway: `src/api/framelab_proxy.py`, mounted by `src/server.py`; ThorVision Desktop connects to it; the FrameLab MCP reaches it only through the Desktop gateway.
 - Service source: `extensions/runtime/systemd/thorvision-framelab.service`, `thorvision-framelab.slice`, `thor-vision-framelab.conf`.
 - Camera/recording/display prerequisites: existing videoserver native capture and recording targets, `/run/pi-display` integration and base `thor-vision.service` deployment.
 

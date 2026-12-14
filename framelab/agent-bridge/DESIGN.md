@@ -137,7 +137,7 @@ components:
 
 **Creative North Star: "The Bench"**
 
-FrameLab's browser view is a KonteX tool window. It takes its greys, its compact rectangular controls and its flat planes from the ThorVision application, and its wordmark and gold from kontex.io. It is dark only. The live video is the largest thing on the screen. Beside it, a docked inspector answers three questions in a fixed order: is something wrong, what is the next step, and what is on this camera.
+This describes the earlier browser view, which the bridge no longer ships; the FrameLab panel is now in ThorVision Desktop. FrameLab's browser view is a KonteX tool window. It takes its greys, its compact rectangular controls and its flat planes from the ThorVision application, and its wordmark and gold from kontex.io. It is dark only. The live video is the largest thing on the screen. Beside it, a docked inspector answers three questions in a fixed order: is something wrong, what is the next step, and what is on this camera.
 
 Four readings stay separate everywhere: **Camera**, **Video**, **Analysis** and **New analysis**. They are never merged into one compound word. In a wide window they form a status bar along the bottom; in a narrow panel they form a 2 × 2 block under the video.
 
