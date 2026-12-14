@@ -16,9 +16,9 @@ Use the complete `FrameLab-Agent-0.1.0-easy-setup-r2.zip` on your Windows PC or 
    | **My user account** | Use FrameLab across your projects on this computer. | Open or choose the experiment project when you start FrameLab. |
 
 4. On the review screen, confirm the **agent**, the **scope**, and, for **This project**, the **experiment folder**. Select **Install**.
-5. After local setup succeeds, start a fresh session in your coding agent and ask, “Use FrameLab to open the camera workspace.” Follow the link it gives you. Keep that chat open while using the camera workspace.
+5. After local setup succeeds, start ThorVision Desktop and connect the device there. Start a fresh session in your coding agent and ask, “Open FrameLab.” The FrameLab panel comes forward in ThorVision Desktop.
 
-The ZIP includes the runtime dependencies and the device connection. You can install while the camera device is disconnected. When it is connected, ask FrameLab to check the device or open a live preview. [Camera controls](USING.md) · [Setup verification](../provenance/framelab-0.1.0-easy-setup-r2-qualification.json)
+The ZIP includes the runtime dependencies. No device address is needed: ThorVision Desktop connects to the device. You can install while ThorVision Desktop is closed or the device is disconnected. [Camera controls](USING.md) · [Setup verification](../provenance/framelab-0.1.0-easy-setup-r2-qualification.json)
 
 ## Upgrade an existing installation
 

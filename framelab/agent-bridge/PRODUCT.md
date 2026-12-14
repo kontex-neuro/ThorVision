@@ -4,7 +4,7 @@
 
 ## Platform
 
-web
+ThorVision Desktop (human controls) and the user's coding agent (MCP tools)
 
 ## Users
 
@@ -20,23 +20,21 @@ The analysis is written by the user's own agent from the scientist's words and r
 
 ## Operating Context
 
-- Requests are made in the agent's own chat, never in an input box on a ThorVision surface.
-- The FrameLab view in ThorVision Desktop is the agent-neutral human surface. `open_control_panel` brings it to the front; the bridge no longer serves a browser view, and it reaches the device only through the Desktop gateway.
-- The ThorVision FrameLab mod (`plugins/thorvision-framelab`) is the native surface for Claude Code. The browser view carries the KonteX application style; the mod keeps Claude's own look. Both use the same states, wording and order: camera and health, live preview, four separate readings (camera, video, analysis, new analysis), any problem in the device's own words, the next step, and one list of what can run on this camera.
-- Outside Claude Code the page cannot type into the agent's message box, so task starters copy an editable example request for the user to paste.
-- The device keeps the active and previous extension per camera. Changes are bound to exact revisions and reviewed in a separate confirmation before they run.
+- Requests are made in the agent's own chat, or under "describe your task" in ThorVision Desktop's **FrameLab tools** dialog.
+- ThorVision Desktop is the agent-neutral human surface and the only route to the device; the bridge reaches it through the Desktop gateway and serves no panel of its own. `open_control_panel` brings the FrameLab panel to the front.
+- The **FrameLab panel** sits beside the camera settings: run, stop, switch, the readings and the analysis area. The **FrameLab tools** dialog holds "describe your task", saved analyses and agent activity.
+- The ThorVision FrameLab mod (`plugins/thorvision-framelab`) registers the MCP server for Claude Code and adds turn guidance; `/framelab` brings the FrameLab panel forward in ThorVision Desktop.
+- The device keeps the active and previous extension per camera. Changes are bound to exact revisions. Run, stop, switch or delete requested by an agent appear in ThorVision Desktop as a request the user confirms there.
 
 ## Capabilities and Constraints
 
-- Controls match the mod: Test on camera, Run on camera, Stop analysis, and one list, "Analysis on this camera", holding "No analysis" and every analysis the device marks ready. Picking only selects; Switch analysis and every other camera change go through the confirmation. A failed test, an analysis fault, a failed action and an unreachable service show the device's own message with a request to hand to the agent. There is no storage cleanup and no technical-details view on these surfaces.
-- The page is served from the bridge's local control server with a bearer token passed in the URL fragment. It uses plain HTML, CSS and JavaScript with no build step.
-- The page cannot know which agent is driving; a host may name it with the `agent` query parameter. Otherwise copy says "your agent".
+- A failed test, an analysis fault, a failed action and ThorVision Desktop not running reach the agent as the device's or Desktop's own message.
 - Device tests use fixture frames; they prove the extension runs, not that detection is accurate.
 - Open: the analytics API exposes no recording status and no data export. A warning before a mid-recording switch and a "Get data" action need a device or recorder API that does not exist in this bridge yet.
 
 ## Evidence on Hand
 
-- Real camera: KonteX-XC-U3 at the trusted-LAN analytics API.
+- Real camera: KonteX-XC-U3, connected through ThorVision Desktop.
 - Real extensions: `yolo11n-bytetrack-person`, `thorvision-mod-smoke` and an agent-built `arena-mouse-tracker`. Do not show invented examples as results.
 
 ## Product Principles

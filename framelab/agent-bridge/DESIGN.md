@@ -137,11 +137,11 @@ components:
 
 **Creative North Star: "The Bench"**
 
-This describes the earlier browser view, which the bridge no longer ships; the FrameLab panel is now in ThorVision Desktop. FrameLab's browser view is a KonteX tool window. It takes its greys, its compact rectangular controls and its flat planes from the ThorVision application, and its wordmark and gold from kontex.io. It is dark only. The live video is the largest thing on the screen. Beside it, a docked inspector answers three questions in a fixed order: is something wrong, what is the next step, and what is on this camera.
+This describes the earlier browser view, which the bridge no longer ships. The FrameLab panel is now in ThorVision Desktop, beside the camera settings (run, stop, switch, readings, analysis area), with a "FrameLab tools" dialog (describe your task, saved analyses, agent activity); this record is kept as design history. FrameLab's browser view is a KonteX tool window. It takes its greys, its compact rectangular controls and its flat planes from the ThorVision application, and its wordmark and gold from kontex.io. It is dark only. The live video is the largest thing on the screen. Beside it, a docked inspector answers three questions in a fixed order: is something wrong, what is the next step, and what is on this camera.
 
 Four readings stay separate everywhere: **Camera**, **Video**, **Analysis** and **New analysis**. They are never merged into one compound word. In a wide window they form a status bar along the bottom; in a narrow panel they form a 2 × 2 block under the video.
 
-The Claude Code mod (`plugins/thorvision-framelab`) shows the same states, wording and order using native elements with an explicitly dark KonteX body and readable text/status colours. Claude still owns its surrounding chrome, fonts, buttons and selectors; the plugin does not change the global chat theme.
+The Claude Code mod (`plugins/thorvision-framelab`) no longer has a pane; `/framelab` brings the FrameLab panel forward in ThorVision Desktop.
 
 **Key characteristics:**
 - Charcoal command bar with the original KonteX wordmark and "FrameLab" in D-DIN Bold.
@@ -190,8 +190,8 @@ Observed values are used as they are; the rest are application tokens chosen for
 
 ## Typography
 
-**UI font:** Inter, bundled at `control-ui/fonts/Inter.ttf` (variable, 100 to 900), with Segoe UI and Helvetica fallbacks.
-**Product lettering:** D-DIN Bold, bundled at `control-ui/fonts/DDIN-Bold.otf`, for the word "FrameLab" only.
+**UI font:** Inter (variable, 100 to 900), bundled with the removed browser view, with Segoe UI and Helvetica fallbacks.
+**Product lettering:** D-DIN Bold, bundled with the removed browser view, for the word "FrameLab" only.
 **Machine text:** the platform monospace, for the device's error text only.
 
 ### Hierarchy

@@ -71,7 +71,7 @@
     "xvc_baseline_commit": "e4575dd4781fa11f3be98eacbde10bc7f45824f6",
     "libxvc_repository": "https://github.com/kontex-neuro/libxvc",
     "libxvc_commit": "5c609cd0f50b80f4db063c155edb309632139707",
-    "note": "Standalone MCP/WebUI does not require Qt, GStreamer or desktop provider adapters on the PC."
+    "note": "Standalone MCP does not require Qt, GStreamer or desktop provider adapters on the PC."
   },
   "verification": {
     "windows_x64_packaged_install": "Pending fresh-package verification; see generated verification report.",

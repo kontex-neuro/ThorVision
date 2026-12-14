@@ -1,24 +1,23 @@
 # Use FrameLab after installation
 
-Start a fresh session in your coding agent and open your experiment project. Type `/thorvision-framelab` in Claude Code or `$thorvision-framelab` in Codex, or ask, “Open FrameLab.” The agent opens the camera workspace in Claude Code Desktop's side panel or in your browser, and replies with the link, a one-line device status and how to start an experiment. Keep the chat open while using the workspace. [Install FrameLab](SETUP.md)
+FrameLab's controls are in ThorVision Desktop, which also connects to the camera device. Start ThorVision Desktop and connect the device there. Then start a fresh session in your coding agent and open your experiment project. Type `/thorvision-framelab` in Claude Code or `$thorvision-framelab` in Codex, or ask, “Open FrameLab.” The agent brings the FrameLab panel forward in ThorVision Desktop and replies with a one-line device status and how to start an experiment. [Install FrameLab](SETUP.md)
 
-## Preview cameras
+## Where things are in ThorVision Desktop
 
-**Camera Grid** shows up to two cameras. On first open it displays available running cameras. On later visits it restores saved preview slots when those cameras are available and running. Choose a camera in a tile to change its preview. Selecting an idle camera can start capture on a supported AIO.
+- The **FrameLab panel**, beside the camera settings: run, stop and switch an analysis, its readings, and the analysis area.
+- The **FrameLab tools** dialog: describe your task, saved analyses and agent activity.
 
-Use **Format** on a tile to review the resolution, frame rate and codec. Choose **Focus** to enlarge a camera or **Back to grid** to return. Hiding or closing the browser tab releases that viewer's previews. Other viewers, device capture, recording and active analyses can continue.
+Run, stop, switch or delete requested by the agent appear in ThorVision Desktop as a request you confirm there.
 
 ## Prepare and review an analysis
 
-1. Open **Analysis Profiles** and choose a target under **Camera for this prompt**.
-2. Choose a starter such as **Track the animal**, or choose **New analysis**. Edit the request, select **Copy for the Agent**, and paste it into the agent chat. Ask the agent to prepare and test the new version.
-3. Review the result. To use it on the camera, open **Camera Grid**, select the tested version under **Analysis on this camera**, and choose **Review & run**. Check the camera and version in the review, then choose **Run analysis**. Watch the processed preview to judge the result.
+1. In ThorVision Desktop, pick the camera in the FrameLab panel.
+2. Describe your task, such as tracking the animal, in the agent chat or under "describe your task" in the **FrameLab tools** dialog. Ask the agent to prepare and test the new version.
+3. Review the result. Run the tested version from the FrameLab panel and confirm it there. Watch the processed preview to judge the result.
 
 ## Use a saved camera area
 
-Choose **Draw area** on a camera tile and select the rectangle, square or circle tool. Drag the opposite corners on the still frame, or for a circle drag from its center outward. Drag inside the area to move it, then select **Save area**. Choose **Zoom to area** to inspect it in the live preview and **Full frame** to return. **Edit area** opens the whole image for drawing.
-
-When preparing an analysis, ask the agent to use that camera's saved area. After moving or resizing the area, prepare a new version to use the updated boundary. While an analysis runs on a camera, its area shows **Area locked** because the running version keeps the area it was prepared with. Stop the analysis to change it. [Camera workspace guide](../tools/setup-kit/assets/distribution/USE-FRAMELAB.md)
+Draw the analysis area on the camera in the FrameLab panel. When preparing an analysis, ask the agent to use that camera's saved area. After moving or resizing the area, prepare a new version to use the updated boundary. A running analysis keeps the area it was prepared with: stop it to change the area. [Using FrameLab](../tools/setup-kit/assets/distribution/USE-FRAMELAB.md)
 
 ## Check device capacity and clock
 

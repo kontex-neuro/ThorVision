@@ -29,12 +29,12 @@ try {
     $env:THORVISION_WORKSPACE = (Resolve-Path -LiteralPath $Workspace).Path
     $env:THORVISION_CAMERA = $Camera
     $env:THORVISION_SDK_SNAPSHOT = Join-Path $bridgeRoot 'sdk-snapshot'
-    Write-Host 'ThorVision FrameLab: use /start-framelab for camera controls and live video; /close-framelab leaves authoring mode.'
+    Write-Host 'ThorVision FrameLab: start ThorVision Desktop and connect the device there. /framelab brings the FrameLab panel forward in ThorVision Desktop.'
     Write-Host 'Sign-in and billing use the account configured in Claude Code.'
     Push-Location $Workspace
     try {
         # Authoring uses only ThorVision MCP and Read. Shell/HTTP tools are not
-        # supplied to the model. Human controls remain in the trusted mod.
+        # supplied to the model. Human controls are in ThorVision Desktop.
         & $ClaudeExecutable --plugin-dir $pluginRoot --tools Read --allowedTools 'mcp__plugin_framelab_framelab__*'
     } finally { Pop-Location }
 } finally {

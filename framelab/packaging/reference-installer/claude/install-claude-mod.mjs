@@ -348,7 +348,7 @@ const KEPT_REASON = { modified: 'edited since installation', shared: 'still used
 
 function nextText(skills, receipt) {
   const parts = [skills.rootAlias
-    ? 'Restart Claude Code in this workspace, then type /framelab to open the camera sidebar in Desktop. Choose Open camera workspace for the web GUI or for video in Terminal. Close the sidebar or a browser tab with its own × to release that view’s previews.'
+    ? 'Restart Claude Code in this workspace. Start ThorVision Desktop and connect the device there, then type /framelab to bring the FrameLab panel forward in ThorVision Desktop.'
     : skills.alias
       ? 'Restart Claude Code in this workspace. Use /framelab to open the native pane and /close-framelab to close it. The plugin also supplies /framelab:sidebar. Direct I/O uses /framelab:digital-io.'
       : `Restart Claude Code in this workspace. Use /start-framelab to begin${skills.close ? ' and /close-framelab to leave authoring mode' : ''}. Direct I/O uses /framelab:digital-io.`];

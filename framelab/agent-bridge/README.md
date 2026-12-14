@@ -73,12 +73,15 @@ Every agent gets the same MCP tools (`get_sdk_contract`,
 to `<workspace>/history`. One workspace per camera is shared by all agents.
 Activation is not a tool: only the client's Apply activates a tested digest.
 
-Opening the control panel starts a camera preview for the selected connected
-camera, including an empty project or a stopped analysis. The same preview
-connection switches to processed video when an analysis runs and returns to raw
-camera video when it stops. `get_sample_frames` exposes this current preview;
-its header `kind` distinguishes `raw` from `processed`. Viewing the camera does
-not activate a callback or consume an analysis slot.
+The camera preview is in ThorVision Desktop: the FrameLab panel beside the camera
+settings shows run, stop, switch, the readings and the analysis area, and the
+"FrameLab tools" dialog holds "describe your task", saved analyses and agent
+activity. `open_control_panel` brings that panel forward. `get_sample_frames`
+returns the frame ThorVision Desktop shows for the camera (processed while an
+analysis runs, raw otherwise); its header `kind` distinguishes `raw` from
+`processed`. Viewing the camera does not activate a callback or consume an
+analysis slot. Run, stop, switch or delete requested by an agent appear in
+ThorVision Desktop as a request the user confirms there.
 
 | Agent | Native tools off |
 | --- | --- |
@@ -192,12 +195,12 @@ These checks do not claim new live model sessions for all three providers.
 
 ## Standalone Claude control mod
 
-`plugins/thorvision-framelab` registers this same MCP server for Claude Code. Its
-native camera pane used the local control server, which has been removed; until the
-mod is reworked onto ThorVision Desktop, use the FrameLab view in ThorVision Desktop.
-See that folder's `README.md`.
+`plugins/thorvision-framelab` registers this same MCP server for Claude Code and
+adds turn guidance. It has no pane: `/framelab` brings the FrameLab panel forward
+in ThorVision Desktop. See that folder's `README.md`.
 
-The verification record below describes the earlier panel-based version.
+The verification record below is historical: it describes the earlier version with
+a browser panel served by the bridge, which has been removed.
 
 Verification on 2026-10-28 passed 51 bridge tests and 3 native mod interaction
 tests. A real Claude Pro session created and prepared an SDK rendering callback;

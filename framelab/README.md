@@ -1,6 +1,6 @@
 # ThorVision FrameLab Agent
 
-FrameLab lets you preview a ThorVision camera, prepare an analysis with your coding agent, and review the result before running it on the camera.
+FrameLab lets you prepare an analysis for a ThorVision camera with your coding agent and review the result before running it on the camera. Its controls are in ThorVision Desktop, which also connects to the device.
 
 ## Install FrameLab
 
@@ -9,9 +9,9 @@ You need Node.js 22 or newer with npm and a working installation of Codex or Cla
 1. Extract the complete `FrameLab-Agent-0.1.0-easy-setup.zip`. Open **FrameLab Setup.cmd** on Windows or **FrameLab Setup.command** on macOS. If macOS won't open it because Apple can't verify it, open **System Settings → Privacy & Security**, click **Open Anyway** next to FrameLab Setup.command, and confirm.
 2. Choose the coding agent you use. Choose **This project** (default) for one experiment and select its writable folder, or **My user account** to use FrameLab across projects.
 3. Review the agent and scope. For **This project**, also confirm the experiment folder. Select **Install**.
-4. Start a fresh session in your coding agent and ask, “Use FrameLab to open the camera workspace.” For a user-account install, open or choose an experiment project when you start FrameLab.
+4. Start ThorVision Desktop and connect the device there. Start a fresh session in your coding agent and ask, “Open FrameLab.” For a user-account install, open or choose an experiment project when you start FrameLab.
 
-The installer uses the bundled connection. You can check the device after setup. [Setup and upgrades](docs/SETUP.md) · [Using FrameLab](docs/USING.md)
+No device address is needed: ThorVision Desktop connects to the device, and the FrameLab panel is in ThorVision Desktop. [Setup and upgrades](docs/SETUP.md) · [Using FrameLab](docs/USING.md)
 
 ## Build a setup ZIP
 
@@ -67,7 +67,7 @@ The workflow downloads the reference ZIP from the GitHub Release tagged `referen
 
 | Path | Contents |
 | --- | --- |
-| `agent-bridge/` | MCP server, browser UI, SDK snapshot and runtime build |
+| `agent-bridge/` | MCP server, Claude Code mod, SDK snapshot and runtime build |
 | `skills/` | Portable authoring skills |
 | `packaging/reference-installer/` | Installer source and tests |
 | `packaging/installers/` | Windows installer and macOS disk image builders, pinned Node.js runtime and install check |
