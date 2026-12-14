@@ -50,7 +50,7 @@ Report confirmed FPGA latch state separately from physical observation: “OUT2'
 
 Direct I/O authorization does not grant callbacks hardware, network or MCP access. Frame callbacks remain isolated. A request to drive outputs from detections needs a separately supported integration; do not add host-device access to `setup()` or `process()`.
 
-Camera Run, Stop, Restore and package deletion remain human-reviewed panel controls. Direct operator-requested digital-output writes use this I/O route and do not require camera activation.
+Camera run, stop, switch and delete are confirmed by the user in the FrameLab panel in ThorVision Desktop. Direct operator-requested digital-output writes use this I/O route and do not require camera activation.
 
 ## Later operator test
 

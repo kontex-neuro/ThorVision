@@ -4,7 +4,7 @@
 
 ## Platform
 
-Claude Code Desktop native sidebar and browser
+Claude Code (chat and MCP tools); the human controls are in ThorVision Desktop
 
 ## Users
 
@@ -20,19 +20,19 @@ The analysis is written by Claude from the scientist's own words and runs on the
 
 ## Operating Context
 
-- The authoring surface is Claude Code's own chat. Requests are made there, never in a separate input box in the panel.
-- `/framelab` opens the camera grid inside Claude Code Desktop. Scientists can watch and control cameras while discussing an analysis in the adjacent chat. **Open camera workspace** provides an additional browser view and is the video entry point for Terminal.
+- The authoring surface is Claude Code's own chat, or the "describe your task" field in ThorVision Desktop's **FrameLab tools** dialog.
+- `/framelab` brings the FrameLab panel forward in ThorVision Desktop. The panel sits beside the camera settings and holds run, stop, switch, readings and the analysis area. The **FrameLab tools** dialog holds saved analyses and agent activity.
+- Run, stop, switch or delete requested by an agent appear in ThorVision Desktop as a request the user confirms there.
 - The device keeps the active and previous extension per camera; changes are bound to exact revisions and reviewed before they run.
 
 ## Capabilities and Constraints
 
-- Each viewer can preview two cameras. Focus shows one camera at its original aspect ratio. Closing the sidebar or a browser tab releases that viewer’s previews, while another viewer of the same camera can continue.
 - Device tests use fixture frames; they prove the extension runs, not that detection is accurate.
 - A capture-format change on a running camera affects its other viewers. FrameLab checks that the device supports the change and reports recording is off before applying it.
 
 ## Evidence on Hand
 
-- Real camera: KonteX-XC-U3 at the trusted-LAN analytics API.
+- Real camera: KonteX-XC-U3, connected through ThorVision Desktop.
 - Real extensions: `yolo11n-bytetrack-person` (person tracking) and `thorvision-mod-smoke`. No mouse tracking or behaviour model exists yet; do not show invented examples as results.
 
 ## Product Principles
