@@ -121,18 +121,6 @@ ApplicationWindow {
                 }
             }
 
-            Rectangle {
-                color: Colour.camera_settings_border
-
-                Layout.preferredWidth: 2
-                Layout.fillHeight: true
-            }
-
-            SettingsView {
-                Layout.preferredWidth: AppSettings.camera_settings_visible ? 265 : 0
-                Layout.fillHeight: true
-            }
-
             // FrameLab: only on devices with FrameLab connected; otherwise zero width and
             // Desktop looks as before.
             FrameLabPanel {
@@ -142,6 +130,18 @@ ApplicationWindow {
                 Layout.preferredWidth: shown ? 380 : 0
                 Layout.minimumWidth: shown ? 380 : 0
                 Layout.maximumWidth: shown ? 380 : 0
+                Layout.fillHeight: true
+            }
+
+            Rectangle {
+                color: Colour.camera_settings_border
+
+                Layout.preferredWidth: 2
+                Layout.fillHeight: true
+            }
+
+            SettingsView {
+                Layout.preferredWidth: AppSettings.camera_settings_visible ? 265 : 0
                 Layout.fillHeight: true
             }
         }
