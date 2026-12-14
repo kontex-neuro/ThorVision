@@ -2,7 +2,6 @@
 
 #include <QCoreApplication>
 #include <QDateTime>
-#include <QDeadlineTimer>
 #include <QDir>
 #include <QFile>
 #include <QHostAddress>
@@ -40,13 +39,6 @@ struct GatewayServer::FrameWait {
     QString method;
     QString path;
     bool finished = false;
-};
-
-// WebSocket upgrade accepted by the verifier whose agent socket has not arrived yet.
-struct GatewayServer::PendingUpgrade {
-    QString path;  // decoded request path, matched against the agent socket's request URL
-    GatewayPolicy::Decision decision;
-    QDeadlineTimer deadline;
 };
 
 // One agent <-> device WebSocket pair.
@@ -333,7 +325,6 @@ void GatewayServer::stop()
         for (const auto &wait : waits) finish_frame(wait, QByteArray());
         _frame_waits.clear();
     }
-    _upgrades.clear();
     {
         const QList<std::shared_ptr<Relay>> relays = _relays;
         for (const auto &relay : relays) end_relay(relay, true);
@@ -403,14 +394,14 @@ void GatewayServer::remove_discovery()
     if (object.value(QStringLiteral("token")).toString() == _token) QFile::remove(discovery_path());
 }
 
-GatewayPolicy::Request GatewayServer::policy_request(const QHttpServerRequest &request, bool websocket) const
+GatewayPolicy::Request GatewayServer::policy_request(const QHttpServerRequest &request) const
 {
     GatewayPolicy::Request in;
     in.method = method_name(request.method());
     const QUrl url = request.url();
     in.path = url.path(QUrl::FullyEncoded);
     in.query = url.query(QUrl::FullyEncoded);
-    in.websocket = websocket;
+    in.websocket = false;  // upgrades arrive on the relay listener (read_ws_head)
     const QHttpHeaders &headers = request.headers();
     in.has_origin = headers.contains("Origin");
     in.authorization = QString::fromLatin1(headers.value("Authorization").toByteArray());
@@ -446,7 +437,7 @@ GatewayPolicy::Snapshot GatewayServer::snapshot()
 
 void GatewayServer::handle(const QHttpServerRequest &request, QHttpServerResponder &responder)
 {
-    const GatewayPolicy::Request in = policy_request(request, false);
+    const GatewayPolicy::Request in = policy_request(request);
     const GatewayPolicy::Decision decision = GatewayPolicy::decide(in, snapshot());
     const QString method = in.method;
     const QString path = in.path;
@@ -814,12 +805,6 @@ void GatewayServer::finish_frame(const std::shared_ptr<FrameWait> &wait, const Q
     headers.append(QHttpHeaders::WellKnownHeader::ContentType, "image/jpeg");
     wait->responder->write(jpeg, headers, QHttpServerResponder::StatusCode::Ok);
     _activity.record(wait->method, wait->path, QStringLiteral("ok"));
-}
-
-void GatewayServer::drop_expired_upgrades()
-{
-    for (qsizetype i = _upgrades.size() - 1; i >= 0; --i)
-        if (_upgrades[i]->deadline.hasExpired()) _upgrades.removeAt(i);
 }
 
 #if defined(QT_WEBSOCKETS_LIB)

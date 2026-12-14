@@ -235,4 +235,9 @@ ApplicationWindow {
     UpdateDialog {
         id: update_dialog
     }
+
+    // FrameLab tools: prompt helper, saved analyses, agent activity (non-modal).
+    FrameLabToolsDialog {
+        id: framelab_tools
+    }
 }

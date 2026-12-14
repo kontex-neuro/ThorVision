@@ -40,6 +40,12 @@ set(qml_files
     ui/FrameLabProblemCard.qml
     ui/FrameLabConfirmCard.qml
     ui/FrameLabAnalysisOption.qml
+    ui/FrameLabAreaEditor.qml
+    ui/FrameLabToolsDialog.qml
+    ui/FrameLabPromptPage.qml
+    ui/FrameLabAnalysesPage.qml
+    ui/FrameLabActivityPage.qml
+    ui/FrameLabStarters.qml
 )
 set(qml_singletons
     ui/AppSettings.qml

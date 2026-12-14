@@ -108,7 +108,6 @@ signals:
 
 private:
     struct Relay;
-    struct PendingUpgrade;
     struct FrameWait;
 
     struct DeviceReply {
@@ -152,11 +151,10 @@ private:
     DesktopStore *_store = nullptr;
     FrameSource *_frames = nullptr;
     QList<std::shared_ptr<FrameWait>> _frame_waits;
-    QList<std::shared_ptr<PendingUpgrade>> _upgrades;  // accepted, agent handshake not yet done
     QList<std::shared_ptr<Relay>> _relays;
 
     void handle(const QHttpServerRequest &request, QHttpServerResponder &responder);
-    GatewayPolicy::Request policy_request(const QHttpServerRequest &request, bool websocket) const;
+    GatewayPolicy::Request policy_request(const QHttpServerRequest &request) const;
     GatewayPolicy::Snapshot snapshot();
     void send_device(const QString &method, const QString &path, const QByteArray &body,
                      const QByteArray &content_type, const QByteArray &idempotency_key, int timeout_ms,
@@ -177,7 +175,6 @@ private:
     void start_relay(QWebSocket *agent, const GatewayPolicy::Decision &decision);
     // Closes both sides; `going_away` when the gateway stops, otherwise a normal close.
     void end_relay(const std::shared_ptr<Relay> &relay, bool going_away = false);
-    void drop_expired_upgrades();
     void write_discovery();
     void remove_discovery();
     QString device_origin() const;

@@ -29,6 +29,22 @@ Item {
     property bool show_processed: false
     readonly property bool processed_shown: show_processed && analysis_running
 
+    // FrameLab analysis area saved for this camera ({} when none).
+    property var area_saved: ({})
+    function refresh_area() {
+        area_saved = stable_id !== "" ? FrameLabStore.region(stable_id) : ({});
+    }
+    onStable_idChanged: refresh_area()
+    Component.onCompleted: refresh_area()
+
+    Connections {
+        target: FrameLabStore
+        function onRegion_changed(camera) {
+            if (camera === preview.stable_id)
+                preview.refresh_area();
+        }
+    }
+
     Rectangle {
         id: video_container
 
@@ -84,6 +100,17 @@ Item {
             onClicked: {
                 CameraModel.selected_camera_index = preview.selected_camera_index;
             }
+        }
+
+        // FrameLab analysis area: the saved outline, or the editor while it is edited.
+        // Above the click-to-select area, which it only blocks while editing.
+        FrameLabAreaEditor {
+            anchors.fill: parent
+            anchors.margins: video_container.border.width
+            visible: FrameLab.connected && preview.stable_id !== ""
+            camera: preview.stable_id
+            source_size: AppSettings.area_source_of(preview.quality)
+            saved: preview.area_saved
         }
     }
 

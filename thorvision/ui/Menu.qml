@@ -21,10 +21,18 @@ MenuBar {
             checkable: true
             checked: AppSettings.framelab_visible
             onTriggered: {
-                AppSettings.framelab_visible = checked;
+                // Hiding the panel while an area is edited with unsaved changes asks
+                // "Discard changes?" in the panel first (it stays shown until answered).
+                if (checked || AppSettings.area_request_leave("hide"))
+                    AppSettings.framelab_visible = checked;
                 // Keep following the setting (the panel also opens by itself).
                 checked = Qt.binding(() => AppSettings.framelab_visible);
             }
+        }
+
+        Action {
+            text: qsTr("FrameLab &tools…")
+            onTriggered: AppSettings.framelab_tools_requested(0)
         }
     }
 

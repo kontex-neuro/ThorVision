@@ -870,6 +870,53 @@ void store_test()
 }
 
 // ---------------------------------------------------------------------------------------------
+// Area editor output (AppSettings.area_geometry in thorvision/ui/AppSettings.qml)
+
+// Same arithmetic as the QML: whole source pixels divided by the source size, all doubles (QML
+// numbers reach set_region as doubles).
+QVariantMap editor_box(double w, double h, double left, double top, double bw, double bh)
+{
+    const double l = left / w;
+    const double r = (left + bw) / w;
+    const double t = top / h;
+    const double b = (top + bh) / h;
+    return {{"kind", "polygon"},
+            {"source", QVariantList{w, h}},
+            {"points", QVariantList{QVariantList{l, t}, QVariantList{r, t}, QVariantList{r, b}, QVariantList{l, b}}}};
+}
+
+QVariantMap editor_circle(double w, double h, double cx, double cy, double r)
+{
+    return {{"kind", "circle"},
+            {"source", QVariantList{w, h}},
+            {"center", QVariantList{cx / w, cy / h}},
+            {"radiusX", r / w},
+            {"radiusY", r / h}};
+}
+
+void editor_geometry_test()
+{
+    std::printf("-- area editor geometry\n");
+    QTemporaryDir dir;
+    DesktopStore store(dir.filePath(QStringLiteral("store.json")));
+    const auto accepted = [&](const QString &name, const QVariantMap &geometry) {
+        const QString problem = store.set_region(QStringLiteral("cam0"), geometry);
+        check(problem.isEmpty(), name + (problem.isEmpty() ? QString() : QStringLiteral(" [") + problem + "]"));
+    };
+    accepted("editor rectangle accepted", editor_box(1920, 1080, 192, 108, 960, 540));
+    accepted("editor square accepted", editor_box(1920, 1080, 690, 270, 540, 540));
+    accepted("editor square in the bottom-right corner accepted", editor_box(1920, 1080, 1380, 540, 540, 540));
+    accepted("editor one-pixel rectangle accepted", editor_box(1920, 1080, 0, 0, 1, 1));
+    accepted("editor whole-picture rectangle accepted", editor_box(1920, 1080, 0, 0, 1920, 1080));
+    accepted("editor circle accepted", editor_circle(1920, 1080, 960, 540, 270));
+    accepted("editor circle touching the left edge accepted", editor_circle(1920, 1080, 270, 540, 270));
+    accepted("editor circle touching top and bottom accepted", editor_circle(1920, 1080, 960, 540, 540));
+    accepted("editor circle in an odd source accepted", editor_circle(1281, 721, 640, 360, 360));
+    accepted("editor circle touching the right edge in an odd source accepted", editor_circle(1281, 721, 1001, 360, 280));
+    check(store.region(QStringLiteral("cam0")).value("kind").toString() == "circle", "the last editor area is stored");
+}
+
+// ---------------------------------------------------------------------------------------------
 // Proposals
 
 void proposals_test()
@@ -922,6 +969,15 @@ void activity_test()
 {
     std::printf("-- agent activity\n");
     AgentActivity activity;
+    int count_changes = 0;
+    QObject::connect(&activity, &AgentActivity::count_changed, [&] { ++count_changes; });
+    check(!activity.last_time().isValid(), "last_time is invalid before the first call");
+    const QDateTime before = QDateTime::currentDateTime();
+    activity.record("GET", QStringLiteral("/first"), "ok");
+    check(activity.last_time().isValid() && activity.last_time() >= before &&
+              activity.last_time() == activity.data(activity.index(0), AgentActivity::TimeRole).toDateTime(),
+          "last_time is the newest row's time");
+    check(count_changes == 1, "count_changed (last_time's notify) on record");
     for (int i = 0; i < AgentActivity::capacity + 5; ++i)
         activity.record("GET", QStringLiteral("/cameras/%1?x=1").arg(i), "ok");
     check(activity.rowCount() == AgentActivity::capacity, "activity is capped at 200 rows");
@@ -930,6 +986,9 @@ void activity_test()
               QStringLiteral("/cameras/%1").arg(AgentActivity::capacity + 4),
           "newest first, query stripped");
     check(activity.roleNames().value(AgentActivity::OutcomeRole) == "outcome", "outcome role is named for QML");
+    check(count_changes == AgentActivity::capacity + 6 &&
+              activity.last_time() == activity.data(newest, AgentActivity::TimeRole).toDateTime(),
+          "count_changed on every record, also at capacity, and last_time follows the newest row");
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1711,6 +1770,7 @@ int main(int argc, char *argv[])
     relay_policy();
     region_validation();
     store_test();
+    editor_geometry_test();
     proposals_test();
     activity_test();
     server_test();

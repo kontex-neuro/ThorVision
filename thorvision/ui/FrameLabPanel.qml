@@ -101,7 +101,10 @@ Rectangle {
         notice = "";
         refresh_entries();
     }
-    Component.onCompleted: refresh_entries()
+    Component.onCompleted: {
+        refresh_entries();
+        refresh_area();
+    }
 
     function refresh_entries() {
         // Read from the source, not from bindings that may not have updated yet.
@@ -610,6 +613,152 @@ Rectangle {
         return qsTr("did not go through");
     }
 
+    // ---------------------------------------------------------------- analysis area
+    // Editing state lives in AppSettings (area_*); the editor is FrameLabAreaEditor on the tile.
+
+    // FrameLabStore.region() of the selected camera; {} when none is saved.
+    property var area_saved: ({})
+    readonly property bool area_set: !!area_saved && area_saved.kind !== undefined
+    readonly property var area_source: AppSettings.area_source_of(camera_item ? camera_item.cap : "")
+    readonly property bool area_here: AppSettings.area_editing && AppSettings.area_edit_camera === camera_id
+    readonly property bool area_asking: AppSettings.area_leave_action !== "" || area_clear_asked
+    property bool area_clear_asked: false
+    readonly property string area_unavailable: {
+        if (camera_id === "")
+            return "";
+        if (AppSettings.area_editing && !area_here)
+            return qsTr("Finish the area of %1 first.").arg(camera_display_name(AppSettings.area_edit_camera));
+        if (!camera_live)
+            return qsTr("The area can be set while this camera shows video.");
+        if (area_source.length !== 2)
+            return qsTr("The video format of this camera is not known yet.");
+        return "";
+    }
+
+    function refresh_area() {
+        area_saved = camera_id !== "" ? FrameLabStore.region(camera_id) : ({});
+    }
+
+    function camera_present(id) {
+        for (let i = 0; i < CameraModel.rowCount; ++i) {
+            const item = CameraModel.get(i).camera_item;
+            if (item && item.stable_id === id)
+                return true;
+        }
+        return false;
+    }
+
+    function area_open() {
+        if (camera_id === "" || area_unavailable !== "" || area_here)
+            return;
+        area_clear_asked = false;
+        AppSettings.area_start(camera_id, area_source, FrameLabStore.region(camera_id));
+    }
+
+    function area_save() {
+        if (!area_here || area_asking)
+            return;
+        const geometry = AppSettings.area_geometry(AppSettings.area_draft, AppSettings.area_source);
+        if (!geometry)
+            return;
+        const problem = FrameLabStore.set_region(AppSettings.area_edit_camera, geometry);
+        if (problem !== "") {
+            // The editor stays open with the store's own message.
+            AppSettings.area_error = problem;
+            return;
+        }
+        AppSettings.area_end();
+    }
+
+    function area_clear() {
+        if (!area_here || area_asking)
+            return;
+        if (area_set) {
+            area_clear_asked = true;
+            return;
+        }
+        AppSettings.area_draft = null;
+        AppSettings.area_error = "";
+    }
+
+    function area_clear_confirmed() {
+        const camera = AppSettings.area_edit_camera;
+        area_clear_asked = false;
+        if (camera === "")
+            return;
+        FrameLabStore.clear_region(camera);
+        AppSettings.area_end();
+    }
+
+    function area_cancel() {
+        if (area_clear_asked) {
+            area_clear_asked = false;
+            return;
+        }
+        AppSettings.area_request_leave("cancel");
+    }
+
+    // "Discard changes?" answered with Discard: end editing, then do what was asked.
+    function area_discard() {
+        const action = AppSettings.area_leave_action;
+        AppSettings.area_end();
+        if (action === "hide")
+            AppSettings.framelab_visible = false;
+        else if (action.indexOf("select:") === 0)
+            select_camera(action.slice(7));
+    }
+
+    // Another camera was selected while an area is edited: without changes the editor closes;
+    // with changes the edited camera is selected again and "Discard changes?" is asked once.
+    function area_follow_selection() {
+        const edited = AppSettings.area_edit_camera;
+        area_clear_asked = false;
+        if (edited === "" || camera_id === edited)
+            return;
+        if (!AppSettings.area_dirty || !camera_present(edited)) {
+            AppSettings.area_end();
+            return;
+        }
+        AppSettings.area_leave_action = "select:" + camera_id;
+        Qt.callLater(panel.select_camera, edited);
+    }
+
+    function area_hint() {
+        const draft = AppSettings.area_draft;
+        if (draft) {
+            const current = area_set && JSON.stringify(draft) === JSON.stringify(AppSettings.area_initial);
+            return (current ? qsTr("Current saved area. ") : "") + qsTr("Drag the area to move it, or drag outside it to draw a new one.");
+        }
+        return AppSettings.area_tool === "circle" ? qsTr("Drag from the center outward.") : qsTr("Drag from one corner to the opposite corner.");
+    }
+
+    Connections {
+        target: panel
+        function onCamera_idChanged() {
+            panel.refresh_area();
+            panel.area_follow_selection();
+        }
+    }
+
+    Connections {
+        target: FrameLabStore
+        function onRegion_changed(camera) {
+            if (camera === panel.camera_id)
+                panel.refresh_area();
+        }
+    }
+
+    Connections {
+        target: FrameLab
+        function onConnection_changed() {
+            // The panel is gone with the connection; nothing can be saved from it.
+            if (!FrameLab.connected) {
+                panel.area_clear_asked = false;
+                AppSettings.area_end();
+            }
+        }
+    }
+
     // ---------------------------------------------------------------- signals
 
     Timer {
@@ -901,6 +1050,185 @@ Rectangle {
                 }
             }
 
+            // 6b. Analysis area of this camera
+            ColumnLayout {
+                visible: panel.camera_id !== ""
+                spacing: 6
+                Layout.fillWidth: true
+
+                Text {
+                    text: qsTr("Analysis area")
+                    font: AppFont.framelab_title
+                    color: Colour.text
+                    Layout.fillWidth: true
+                    Accessible.role: Accessible.Heading
+                    Accessible.name: text
+                }
+
+                Text {
+                    text: panel.area_set ? qsTr("Analysis area: set") : qsTr("Analysis area: not set")
+                    font: AppFont.framelab_text
+                    color: Colour.text
+                    Layout.fillWidth: true
+                }
+
+                // Not editing: the entry point.
+                FrameLabButton {
+                    visible: !panel.area_here
+                    text: panel.area_set ? qsTr("Change analysis area") : qsTr("Set analysis area")
+                    enabled: panel.area_unavailable === ""
+                    onClicked: panel.area_open()
+                }
+
+                Text {
+                    visible: !panel.area_here && panel.area_unavailable !== ""
+                    text: panel.area_unavailable
+                    font: AppFont.framelab_small
+                    color: Colour.framelab_subtle_text
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                }
+
+                // Editing: shape, hint, Save / Clear / Cancel.
+                ColumnLayout {
+                    visible: panel.area_here
+                    spacing: 6
+                    Layout.fillWidth: true
+
+                    Text {
+                        visible: AppSettings.area_note !== ""
+                        text: AppSettings.area_note
+                        font: AppFont.framelab_small
+                        color: Colour.framelab_caution
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                    }
+
+                    Text {
+                        text: qsTr("Shape for a new area")
+                        font: AppFont.framelab_label
+                        color: Colour.framelab_subtle_text
+                        Layout.fillWidth: true
+                    }
+
+                    RowLayout {
+                        spacing: 6
+                        Layout.fillWidth: true
+
+                        Repeater {
+                            model: [
+                                {
+                                    tool: "rectangle",
+                                    label: qsTr("Rectangle")
+                                },
+                                {
+                                    tool: "square",
+                                    label: qsTr("Square")
+                                },
+                                {
+                                    tool: "circle",
+                                    label: qsTr("Circle")
+                                }
+                            ]
+
+                            delegate: FrameLabButton {
+                                required property var modelData
+                                text: modelData.label
+                                primary: AppSettings.area_tool === modelData.tool
+                                enabled: !panel.area_asking
+                                Accessible.role: Accessible.RadioButton
+                                Accessible.checkable: true
+                                Accessible.checked: AppSettings.area_tool === modelData.tool
+                                Layout.fillWidth: true
+                                Keys.onEscapePressed: panel.area_cancel()
+                                onClicked: AppSettings.area_tool = modelData.tool
+                            }
+                        }
+                    }
+
+                    Text {
+                        text: panel.area_hint()
+                        font: AppFont.framelab_small
+                        color: Colour.framelab_subtle_text
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                    }
+
+                    Text {
+                        text: qsTr("Keyboard: click the picture or press Tab to reach it. Arrow keys move the area, Ctrl with an arrow moves ten pixels, Shift with an arrow changes the size. Enter places an area when there is none. Escape cancels.")
+                        font: AppFont.framelab_small
+                        color: Colour.framelab_subtle_text
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                    }
+
+                    Text {
+                        visible: AppSettings.area_error !== ""
+                        text: AppSettings.area_error
+                        font: AppFont.framelab_text
+                        color: Colour.framelab_error
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                        Accessible.role: Accessible.AlertMessage
+                        Accessible.name: text
+                    }
+
+                    RowLayout {
+                        visible: !panel.area_asking
+                        spacing: 6
+                        Layout.fillWidth: true
+
+                        FrameLabButton {
+                            primary: true
+                            text: qsTr("Save area")
+                            enabled: AppSettings.area_draft !== null && AppSettings.area_dirty
+                            Layout.fillWidth: true
+                            Keys.onEscapePressed: panel.area_cancel()
+                            onClicked: panel.area_save()
+                        }
+
+                        FrameLabButton {
+                            text: qsTr("Clear area")
+                            enabled: panel.area_set || AppSettings.area_draft !== null
+                            Layout.fillWidth: true
+                            Keys.onEscapePressed: panel.area_cancel()
+                            onClicked: panel.area_clear()
+                        }
+
+                        FrameLabButton {
+                            text: qsTr("Cancel")
+                            Layout.fillWidth: true
+                            Keys.onEscapePressed: panel.area_cancel()
+                            onClicked: panel.area_cancel()
+                        }
+                    }
+
+                    FrameLabConfirmCard {
+                        visible: AppSettings.area_leave_action !== ""
+                        title: qsTr("Discard changes?")
+                        message: qsTr("Your changes to the area of %1 are not saved.").arg(panel.camera_name)
+                        camera_name: panel.camera_name
+                        confirm_text: qsTr("Discard changes")
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: implicitHeight
+                        onConfirmed: panel.area_discard()
+                        onCancelled: AppSettings.area_leave_action = ""
+                    }
+
+                    FrameLabConfirmCard {
+                        visible: panel.area_clear_asked && AppSettings.area_leave_action === ""
+                        title: qsTr("Clear the analysis area?")
+                        message: qsTr("The area saved for %1 is removed.").arg(panel.camera_name)
+                        camera_name: panel.camera_name
+                        confirm_text: qsTr("Clear area")
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: implicitHeight
+                        onConfirmed: panel.area_clear_confirmed()
+                        onCancelled: panel.area_clear_asked = false
+                    }
+                }
+            }
+
             // 7. Footer: agent connection and the last agent call
             Rectangle {
                 color: Colour.framelab_card_border
@@ -939,6 +1267,27 @@ Rectangle {
                     font: AppFont.framelab_small
                     color: Colour.framelab_subtle_text
                     elide: Text.ElideRight
+                }
+            }
+
+            // 8. FrameLab tools window
+            Flow {
+                spacing: 8
+                Layout.fillWidth: true
+
+                FrameLabButton {
+                    text: qsTr("Describe your task")
+                    onClicked: AppSettings.framelab_tools_requested(0)
+                }
+
+                FrameLabButton {
+                    text: qsTr("Saved analyses")
+                    onClicked: AppSettings.framelab_tools_requested(1)
+                }
+
+                FrameLabButton {
+                    text: qsTr("Agent activity")
+                    onClicked: AppSettings.framelab_tools_requested(2)
                 }
             }
         }

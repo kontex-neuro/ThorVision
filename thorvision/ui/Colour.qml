@@ -93,4 +93,7 @@ QtObject {
     readonly property color framelab_focus: background_6
     readonly property color framelab_selected: background_2
     readonly property color framelab_overlay: "#b3000000"
+    // Analysis area outline and fill (regions.js paint).
+    readonly property color framelab_area: "#68eabd"
+    readonly property color framelab_area_fill: "#2e20b587"
 }
