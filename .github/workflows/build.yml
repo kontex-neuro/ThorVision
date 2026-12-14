@@ -182,7 +182,7 @@ jobs:
         uses: jurplel/install-qt-action@v4
         with:
           version: 6.9.*
-          modules: 'qtwebsockets'
+          modules: 'qtwebsockets qthttpserver'
           cache: true
           dir: ${{ github.workspace }}
 

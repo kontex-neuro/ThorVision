@@ -22,7 +22,14 @@
 #include "Server.h"
 #include "UpdateController.h"
 #include "WebSocketClient.h"
+#include "gateway/AgentActivity.h"
+#include "gateway/ExtensionClientDevice.h"
+#include "gateway/GatewayServer.h"
+#include "gateway/Proposals.h"
 
+#ifndef THORVISION_DESKTOP_VERSION
+#define THORVISION_DESKTOP_VERSION "unknown"
+#endif
 
 bool setup_gst_plugin_path(const QCoreApplication &app)
 {
@@ -102,6 +109,25 @@ int main(int argc, char *argv[])
     HttpServer http_server(recorder, camera_model);
     UpdateController update_controller;
     ExtensionClient framelab(camera_model, nullptr, false);
+    // Loopback gateway for the FrameLab agent bridge; runs only while FrameLab is connected.
+    Proposals framelab_proposals;
+    AgentActivity framelab_activity;
+    ExtensionClientDevice framelab_device(framelab);
+    GatewayServer framelab_gateway(
+        framelab_device, framelab_proposals, framelab_activity, QStringLiteral(THORVISION_DESKTOP_VERSION)
+    );
+    QObject::connect(
+        &framelab,
+        &ExtensionClient::connection_changed,
+        &framelab_gateway,
+        [&framelab, &framelab_gateway]() {
+            if (framelab.connected()) {
+                framelab_gateway.start();
+            } else {
+                framelab_gateway.stop();
+            }
+        }
+    );
 
     QQmlApplicationEngine engine;
 
@@ -118,6 +144,9 @@ int main(int argc, char *argv[])
     root_context->setContextProperty("Server", &server);
     root_context->setContextProperty("Config", &config);
     root_context->setContextProperty("Update", &update_controller);
+    root_context->setContextProperty("FrameLabProposals", &framelab_proposals);
+    root_context->setContextProperty("FrameLabActivity", &framelab_activity);
+    root_context->setContextProperty("FrameLabGateway", &framelab_gateway);
 
     const QUrl url(QStringLiteral("qrc:/qt/qml/App/Theme/ui/main.qml"));
     QObject::connect(

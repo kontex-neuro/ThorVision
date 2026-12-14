@@ -66,6 +66,15 @@ set(cpp_files
     src/Config.cc
     src/ExtensionClient.h
     src/ExtensionClient.cc
+    src/gateway/GatewayPolicy.h
+    src/gateway/GatewayPolicy.cc
+    src/gateway/Proposals.h
+    src/gateway/Proposals.cc
+    src/gateway/AgentActivity.h
+    src/gateway/AgentActivity.cc
+    src/gateway/GatewayServer.h
+    src/gateway/GatewayServer.cc
+    src/gateway/ExtensionClientDevice.h
 )
 set(resources
     ../resources/camera-connect.gif
@@ -140,6 +149,7 @@ if(THORVISION_BUILD_UPDATER_CHECKS)
 endif()
 
 target_compile_features(ThorVision PRIVATE cxx_std_23)
+target_compile_definitions(ThorVision PRIVATE THORVISION_DESKTOP_VERSION="${desktop_app_version}")
 target_compile_options(ThorVision
     PRIVATE
         $<$<CXX_COMPILER_ID:MSVC>:/W4>
@@ -157,6 +167,7 @@ target_link_libraries(ThorVision
         Qt6::QuickControls2
         Qt6::Svg
         Qt6::WebSockets
+        Qt6::HttpServer
         Qt6::Concurrent
         PkgConfig::gstreamer
         spdlog::spdlog
@@ -317,4 +328,16 @@ if(THORVISION_BUILD_FRAMELAB_CHECKS)
     target_include_directories(recording_filename_test PRIVATE src)
     target_compile_features(recording_filename_test PRIVATE cxx_std_23)
     target_link_libraries(recording_filename_test PRIVATE Qt6::Core)
+    # Gateway policy, proposals and server against a fake device; no GStreamer or libxvc.
+    add_executable(framelab_gateway_test
+        tests/framelab_gateway_test.cc
+        src/gateway/GatewayPolicy.cc src/gateway/GatewayPolicy.h
+        src/gateway/Proposals.cc src/gateway/Proposals.h
+        src/gateway/AgentActivity.cc src/gateway/AgentActivity.h
+        src/gateway/GatewayServer.cc src/gateway/GatewayServer.h)
+    set_target_properties(framelab_gateway_test PROPERTIES AUTOMOC ON)
+    target_compile_features(framelab_gateway_test PRIVATE cxx_std_23)
+    target_link_libraries(framelab_gateway_test PRIVATE
+        Qt6::Core Qt6::Network Qt6::HttpServer Qt6::WebSockets
+        nlohmann_json::nlohmann_json spdlog::spdlog)
 endif()
