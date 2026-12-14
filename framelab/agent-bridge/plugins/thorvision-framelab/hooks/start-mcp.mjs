@@ -9,8 +9,8 @@ const bridge = configured || fileURLToPath(new URL('../../../', import.meta.url)
 if (!isAbsolute(bridge) || !existsSync(resolve(bridge, 'dist/tools/server.js'))) {
   throw new Error('Configure the built ThorVision bridge directory with /plugin configure framelab.');
 }
-process.env.THORVISION_EXTENSIONS_URL ||= process.env.THORVISION_CONFIG_DEVICE_URL || '';
-process.env.THORVISION_FRAMELAB_URL ||= process.env.THORVISION_CONFIG_DEVICE_URL || process.env.THORVISION_EXTENSIONS_URL;
+// The device is reached only through ThorVision Desktop (its gateway discovery file); no device
+// address is configured here. A leftover address in the environment is refused by the server.
 process.env.THORVISION_WORKSPACE ||= process.env.THORVISION_CONFIG_WORKSPACE || '';
 process.env.THORVISION_SDK_SNAPSHOT ||= resolve(bridge, 'sdk-snapshot');
 const { startStdioServer } = await import(pathToFileURL(resolve(bridge, 'dist/tools/server.js')).href);

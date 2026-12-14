@@ -25,21 +25,19 @@ function run(file, args, environment) {
 }
 async function setup(agent, folder, extra = []) {
   return run(cli, ['setup', '--agent', agent, '--workspace', join(folder, 'workspace with spaces'),
-    '--device-url', 'http://127.0.0.1:9', '--home', join(folder, 'home'), ...extra]);
+    '--home', join(folder, 'home'), ...extra]);
 }
 
-test('packaged doctor initializes MCP, reads the SDK and serves all WebUI assets without a device', async () => {
+test('packaged doctor initializes MCP and reads the SDK without ThorVision Desktop or a device', async () => {
   const folder = temp();
-  const result = await run(cli, ['doctor', '--workspace', folder, '--device-url', 'http://127.0.0.1:9', '--offline']);
+  const result = await run(cli, ['doctor', '--workspace', folder, '--offline']);
   assert.equal(result.code, 0, result.stderr + result.stdout);
   const report = JSON.parse(result.stdout);
   assert.equal(report.ok, true);
   const expectedTools = existsSync(join(subject, 'demos/catalog.json')) ? 17 : 15;
   assert.ok(report.checks.some(check => check.name === 'mcp-tools' && check.count === expectedTools));
-  const webui = report.checks.find(check => check.name === 'local-webui');
-  assert.ok(webui?.ok);
-  assert.deepEqual(webui.paths, ['/', '/cameras', '/prompt-binding.js', '/starters.js', '/prompt-templates.js', '/regions.js', '/cameras.js', '/single', '/app.js', '/style.css']);
-  assert.ok(webui.paths.every(path => !path.startsWith('/api/')));
+  assert.equal(report.checks.some(check => check.name === 'local-webui'), false);
+  assert.equal(existsSync(join(subject, 'control-ui')), false, 'no web panel is shipped');
   assert.ok(report.checks.some(check => check.name === 'device-api' && check.skipped));
   assert.doesNotMatch(result.stdout, /#[a-f0-9]{64}|"token"/);
 });
@@ -120,11 +118,12 @@ test('a conflicting shared skill prevents partial setup and explicit replacement
   assert.equal(readFileSync(join(dirname(path), backup), 'utf8'), 'user maintained skill');
 });
 
-test('invalid device URLs and existing JSONC fail before changing a workspace', async () => {
+test('a device address and existing JSONC fail before changing a workspace', async () => {
   const folder = temp();
   let result = await run(cli, ['setup', '--agent', 'opencode', '--workspace', join(folder, 'new'),
-    '--device-url', 'https://example.com/analytics', '--home', join(folder, 'home')]);
+    '--device-url', 'http://127.0.0.1:9/framelab', '--home', join(folder, 'home')]);
   assert.notEqual(result.code, 0);
+  assert.match(result.stderr, /no longer takes a device address\. Start ThorVision Desktop/);
   assert.equal(existsSync(join(folder, 'new')), false);
   const workspace = join(folder, 'workspace with spaces');
   mkdirSync(workspace);
@@ -148,50 +147,57 @@ test('unmanaged Codex inline and dotted MCP tables require a manual merge withou
   }
 });
 
-test('read-only device doctor accepts compatible API and rejects SDK mismatch', async () => {
+test('read-only device doctor through a ThorVision Desktop gateway accepts compatible API and rejects SDK mismatch', async () => {
   let sdk = '0.1.0';
   let timeSync;
   const requests = [];
   const server = createServer((request, response) => {
     requests.push(`${request.method} ${request.url}`);
     response.setHeader('content-type', 'application/json');
-    if (request.url === '/digital-io') { response.writeHead(404); response.end('{"error":"legacy device"}'); return; }
-    response.end(JSON.stringify(request.url === '/v1/state' ? { cameras: {} }
+    if (request.headers.authorization !== 'Bearer doctor-token') { response.writeHead(401); response.end('{"error":"unauthorized"}'); return; }
+    if (request.url === '/digital-io') { response.writeHead(404); response.end('{"error":"device_error","detail":"legacy device"}'); return; }
+    if (request.url === '/desktop/v1/status') { response.end('{"connected":true}'); return; }
+    if (request.url === '/cameras') { response.end('[]'); return; }
+    response.end(JSON.stringify(request.url === '/framelab/v1/state' ? { cameras: {} }
       : { protocol: 1, sdk, limits: { max_active_cameras: 2 }, time_sync: timeSync }));
   });
   await new Promise(done => server.listen(0, '127.0.0.1', done));
+  const discovery = join(temp(), 'framelab-gateway.json');
+  writeFileSync(discovery, JSON.stringify({ url: `http://127.0.0.1:${server.address().port}`,
+    ws_url: `ws://127.0.0.1:${server.address().port}`, token: 'doctor-token', pid: process.pid }));
+  const environment = { THORVISION_GATEWAY_FILE: discovery };
   try {
-    const args = ['doctor', '--workspace', temp(), '--device-url', `http://127.0.0.1:${server.address().port}`];
-    let result = await run(cli, args);
+    const args = ['doctor', '--workspace', temp()];
+    let result = await run(cli, args, environment);
     assert.equal(result.code, 0, result.stdout + result.stderr);
     assert.equal(JSON.parse(result.stdout).checks.find(c => c.name === 'device-time').status, 'warning');
-    timeSync = { utc: new Date().toISOString(), available: true, synchronized: true, source: '192.168.10.1' };
-    result = await run(cli, args);
+    timeSync = { utc: new Date().toISOString(), available: true, synchronized: true, source: 'ntp.example' };
+    result = await run(cli, args, environment);
     assert.equal(result.code, 0, result.stdout + result.stderr);
     const healthy = JSON.parse(result.stdout);
     assert.equal(healthy.checks.find(c => c.name === 'device-time').status, 'ready');
     assert.equal(healthy.checks.find(c => c.name === 'device-capacity').maxActiveCameras, 2);
     timeSync = { ...timeSync, utc: '2025-05-28T00:00:00Z' };
-    result = await run(cli, args);
+    result = await run(cli, args, environment);
     assert.equal(result.code, 0, result.stdout + result.stderr);
     assert.equal(JSON.parse(result.stdout).checks.find(c => c.name === 'device-time').status, 'warning');
     sdk = '9.9.9';
-    result = await run(cli, args);
+    result = await run(cli, args, environment);
     assert.notEqual(result.code, 0);
     assert.match(result.stdout, /SDK\/protocol mismatch/);
-    assert.deepEqual(requests.sort(), Array.from({ length: 4 },
-      () => ['GET /digital-io', 'GET /v1/capabilities', 'GET /v1/state']).flat().sort());
+    assert.deepEqual(requests.sort(), Array.from({ length: 4 }, () => ['GET /digital-io', 'GET /framelab/v1/capabilities',
+      'GET /framelab/v1/state', 'GET /desktop/v1/status', 'GET /cameras']).flat().sort());
   } finally { await new Promise(done => server.close(done)); }
 });
 
-test('altered shipped UI is rejected before the MCP server starts', async () => {
+test('an altered shipped file is rejected before the MCP server starts', async () => {
   const folder = temp();
   const copied = join(folder, 'runtime');
   cpSync(subject, copied, { recursive: true, filter: path => !relative(subject, path).split(/[\\/]/).includes('node_modules') });
-  writeFileSync(join(copied, 'control-ui/app.js'), 'tampered');
-  const result = await run(join(copied, 'bin/thorvision-mcp.mjs'), ['serve', '--workspace', folder, '--device-url', 'http://127.0.0.1:9']);
+  writeFileSync(join(copied, 'sdk-snapshot/README.md'), 'tampered');
+  const result = await run(join(copied, 'bin/thorvision-mcp.mjs'), ['serve', '--workspace', folder]);
   assert.notEqual(result.code, 0);
-  assert.match(result.stderr, /Release file is missing or changed: control-ui\/app.js/);
+  assert.match(result.stderr, /Release file is missing or changed: sdk-snapshot\/README.md/);
 });
 
 test('installer refuses an archive hash mismatch before creating the install prefix', async () => {
@@ -261,6 +267,9 @@ test('legacy managed JSON registrations migrate to exactly one FrameLab server',
     assert.equal(JSON.parse(readFileSync(join(workspace, '.thorvision/workspace.json'))).customSetting, 'preserve-me');
     assert.ok(existsSync(join(folder, 'home/.agents/skills/thorvision-analytics/SKILL.md')));
     assert.match(readFileSync(join(folder, 'home/.agents/skills/thorvision-analytics/SKILL.md'), 'utf8'), /legacy entry point/);
+    const saved = JSON.parse(readFileSync(join(workspace, '.thorvision/workspace.json')));
+    assert.equal('deviceUrl' in saved, false, 'the old device address is not kept');
+    assert.ok(!JSON.stringify(value[key].framelab).includes('--device-url'));
   }
 });
 
@@ -319,15 +328,16 @@ test('incomplete or duplicate managed TOML markers stop without writes', async (
   }
 });
 
-test('FrameLab URL environment takes precedence while the legacy variable remains supported', async () => {
-  for (const canonical of [true, false]) {
+test('a device address in the environment is refused for setup and serve', async () => {
+  for (const name of ['THORVISION_FRAMELAB_URL', 'THORVISION_EXTENSIONS_URL']) {
     const folder = temp();
     const workspace = join(folder, 'workspace');
-    const result = await run(cli, ['setup', '--agent', 'opencode', '--workspace', workspace, '--home', join(folder, 'home')],
-      { THORVISION_FRAMELAB_URL: canonical ? 'http://127.0.0.1:12001/framelab' : '', THORVISION_EXTENSIONS_URL: 'http://127.0.0.1:12002/analytics' });
-    assert.equal(result.code, 0, result.stderr);
-    const saved = JSON.parse(readFileSync(join(workspace, '.thorvision/workspace.json')));
-    assert.equal(saved.deviceUrl, canonical ? 'http://127.0.0.1:12001/framelab' : 'http://127.0.0.1:12002/analytics');
+    for (const command of [['setup', '--agent', 'opencode', '--workspace', workspace, '--home', join(folder, 'home')], ['serve', '--workspace', workspace]]) {
+      const result = await run(cli, command, { THORVISION_FRAMELAB_URL: '', THORVISION_EXTENSIONS_URL: '', [name]: 'http://127.0.0.1:12001/framelab' });
+      assert.notEqual(result.code, 0);
+      assert.match(result.stderr, /no longer takes a device address/);
+    }
+    assert.equal(existsSync(join(workspace, '.thorvision/workspace.json')), false);
   }
 });
 

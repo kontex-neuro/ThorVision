@@ -1,5 +1,4 @@
 param(
-    [Parameter(Mandatory = $true)][string]$DeviceUrl,
     [Parameter(Mandatory = $true)][string]$Workspace,
     [string]$Camera = '',
     [string]$ClaudeExecutable = 'claude'
@@ -17,16 +16,15 @@ if ($LASTEXITCODE -ne 0 -or "$versionOutput" -notmatch '(\d+\.\d+\.\d+)') {
 if ([version]$Matches[1] -lt [version]'2.1.312') {
     throw "This mod requires Claude Code 2.1.312 or newer. Found: $versionOutput. Pass -ClaudeExecutable to use a newer installation."
 }
-# Validate through the same URL policy as every ThorVision client before launching.
+# The device is reached only through ThorVision Desktop. Start it and connect the device there.
 $envBefore = @{}
 foreach ($name in @('THORVISION_WORKSPACE','THORVISION_FRAMELAB_URL','THORVISION_EXTENSIONS_URL','THORVISION_CAMERA','THORVISION_SDK_SNAPSHOT')) {
     $envBefore[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
 }
 try {
-    $env:THORVISION_EXTENSIONS_URL = $DeviceUrl.TrimEnd('/')
-    $env:THORVISION_FRAMELAB_URL = $env:THORVISION_EXTENSIONS_URL
-    & node (Join-Path $PSScriptRoot 'validate-device-url.mjs') $env:THORVISION_FRAMELAB_URL
-    if ($LASTEXITCODE -ne 0) { throw 'Use a valid local FrameLab device API URL.' }
+    # A device address left in the environment would be refused by the server; clear it.
+    $env:THORVISION_FRAMELAB_URL = $null
+    $env:THORVISION_EXTENSIONS_URL = $null
     New-Item -ItemType Directory -Force -Path $Workspace | Out-Null
     $env:THORVISION_WORKSPACE = (Resolve-Path -LiteralPath $Workspace).Path
     $env:THORVISION_CAMERA = $Camera

@@ -2,7 +2,7 @@
   "name": "@kontex/thorvision-framelab",
   "version": "0.1.2",
   "private": true,
-  "description": "ThorVision FrameLab MCP and local human control panel",
+  "description": "ThorVision FrameLab MCP; reaches the device through ThorVision Desktop",
   "type": "module",
   "engines": {
     "node": ">=22"
@@ -14,8 +14,6 @@
   "files": [
     "bin/",
     "dist/",
-    "control-ui/",
-    "plugins/thorvision-framelab/hooks/prompt-binding.js",
     "sdk-snapshot/",
     "skills/",
     "demos/",

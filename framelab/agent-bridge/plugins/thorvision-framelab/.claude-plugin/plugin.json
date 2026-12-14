@@ -12,12 +12,6 @@
       "description": "The built agent-bridge directory containing dist, node_modules and sdk-snapshot.",
       "default": ""
     },
-    "device_url": {
-      "type": "string",
-      "title": "Device API",
-      "description": "The device analytics API, such as http://DEVICE_IP:8000/framelab.",
-      "default": ""
-    },
     "workspace": {
       "type": "directory",
       "title": "Analytics project",

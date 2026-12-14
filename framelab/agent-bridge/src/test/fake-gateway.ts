@@ -11,6 +11,9 @@ import { join } from 'node:path';
 import { DeviceClient } from '../device.js';
 import { Gateway } from '../gateway.js';
 
+// A test that forgets to choose a gateway must never reach a real ThorVision Desktop on this PC.
+process.env.THORVISION_GATEWAY_FILE ||= join(tmpdir(), `framelab-no-gateway-${process.pid}.json`);
+
 export interface Recorded { method: string; path: string; authorized: boolean; body: Buffer; headers: IncomingMessage['headers'] }
 export type ProposalStatus = 'pending' | 'confirmed' | 'done' | 'declined' | 'expired' | 'stale' | 'failed';
 interface Proposal { id: string; method: string; path: string; body: string; polls: number; final: ProposalStatus; detail: string }

@@ -11,12 +11,19 @@ const pretty = value => JSON.stringify(value, null, 2) + '\n';
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const object = value => value && typeof value === 'object' && !Array.isArray(value);
 
+// The device is reached only through ThorVision Desktop. A device address left over from an older
+// setup (option or environment) is refused with this sentence; it is never stored or used.
+export const DEVICE_ADDRESS_REFUSED = 'FrameLab no longer takes a device address. Start ThorVision Desktop and connect the device there; '
+  + 'the FrameLab tools reach the device through ThorVision Desktop.';
+const LEGACY_ADDRESS_OPTION = '--device-url';
+
 function options(args) {
   const result = {};
-  const allowed = new Set(['workspace', 'device-url', 'camera', 'home', 'agent', 'offline', 'json', 'replace-skill']);
+  const allowed = new Set(['workspace', 'camera', 'home', 'agent', 'offline', 'json', 'replace-skill']);
   for (let index = 0; index < args.length; index++) {
     const name = args[index];
     if (!name.startsWith('--')) throw new Error(`Unexpected argument: ${name}`);
+    if (name === LEGACY_ADDRESS_OPTION) throw new Error(DEVICE_ADDRESS_REFUSED);
     if (!allowed.has(name.slice(2))) throw new Error(`Unknown option: ${name}`);
     if (['--offline', '--json', '--replace-skill'].includes(name)) result[name.slice(2)] = true;
     else {
@@ -41,11 +48,15 @@ async function context(flags) {
   const workspace = resolve(flags.workspace || process.env.THORVISION_WORKSPACE || process.cwd());
   const path = join(workspace, '.thorvision', 'workspace.json');
   const saved = existsSync(path) ? json(path) : {};
-  const deviceUrl = flags['device-url'] || process.env.THORVISION_FRAMELAB_URL || process.env.THORVISION_EXTENSIONS_URL || saved.deviceUrl;
-  if (!deviceUrl) throw new Error('Provide --device-url http://DEVICE_IP:8000/framelab or run setup in this workspace.');
-  const { validateDeviceUrl } = await import(pathToFileURL(join(root, 'dist/device-url.js')));
-  const normalized = validateDeviceUrl(deviceUrl).href.replace(/\/$/, '');
-  return { workspace, deviceUrl: normalized, camera: flags.camera || process.env.THORVISION_CAMERA || saved.camera || '' };
+  if (process.env.THORVISION_FRAMELAB_URL || process.env.THORVISION_EXTENSIONS_URL) throw new Error(DEVICE_ADDRESS_REFUSED);
+  return { workspace, camera: flags.camera || process.env.THORVISION_CAMERA || saved.camera || '' };
+}
+
+// Records written by older runtimes carried a device address; it is dropped, never reused.
+function withoutAddress(record) {
+  if (!object(record)) return record;
+  const { deviceUrl: _dropped, ...rest } = record;
+  return rest;
 }
 
 // Keep unrelated host configuration and back up each file we actually change.
@@ -62,7 +73,9 @@ function ownedAt(entry, saved, workspace, selected) {
   if (saved.schema !== 'thorvision.workspace/1' || typeof saved.runtime !== 'string' || saved.workspace !== workspace || !object(entry)) return false;
   const args = selected === 'opencode' ? entry.command?.slice(1) : entry.args;
   if (!Array.isArray(args) || !['thorvision-mcp.mjs', 'thorvision-framelab.mjs'].some(name => args[0] === join(saved.runtime, 'bin', name)) || args[1] !== 'serve') return false;
-  const expectedArgs = [args[0], 'serve', '--workspace', workspace, '--device-url', saved.deviceUrl];
+  // Entries written by older runtimes also carried the (now refused) address option and its value.
+  const legacy = args[4] === LEGACY_ADDRESS_OPTION && typeof args[5] === 'string' ? args.slice(4, 6) : [];
+  const expectedArgs = [args[0], 'serve', '--workspace', workspace, ...legacy];
   if (saved.camera) expectedArgs.push('--camera', saved.camera);
   if (JSON.stringify(args) !== JSON.stringify(expectedArgs)) return false;
   const command = selected === 'opencode' ? entry.command[0] : entry.command;
@@ -139,7 +152,7 @@ export async function setup(flags) {
   const workspacePath = join(current.workspace, '.thorvision', 'workspace.json');
   const saved = existsSync(workspacePath) ? json(workspacePath) : {};
   if (!object(saved) || (saved.schema !== undefined && saved.schema !== 'thorvision.workspace/1')) throw new Error('Unsupported ThorVision workspace record; review before setup.');
-  const args = [join(root, 'bin', 'thorvision-framelab.mjs'), 'serve', '--workspace', current.workspace, '--device-url', current.deviceUrl];
+  const args = [join(root, 'bin', 'thorvision-framelab.mjs'), 'serve', '--workspace', current.workspace];
   if (current.camera) args.push('--camera', current.camera);
   const hostPaths = {
     opencode: join(current.workspace, 'opencode.json'),
@@ -193,22 +206,22 @@ export async function setup(flags) {
   }
   const history = new Map(runtimeContexts(saved).map(previous => {
     const entry = { schema: 'thorvision.workspace/1', runtime: previous.runtime, workspace: previous.workspace,
-      deviceUrl: previous.deviceUrl, camera: previous.camera || '', releaseFilesSha256: previous.releaseFilesSha256 };
+      camera: previous.camera || '', releaseFilesSha256: previous.releaseFilesSha256 };
     return [JSON.stringify(entry), entry];
   }));
   // Do not add the current unchanged record on each idempotent setup.
   for (const [key, previous] of history) {
-    if (previous.runtime === root && previous.deviceUrl === current.deviceUrl && previous.camera === current.camera && previous.workspace === current.workspace) history.delete(key);
+    if (previous.runtime === root && previous.camera === current.camera && previous.workspace === current.workspace) history.delete(key);
   }
   writes.push([workspacePath, pretty({
-    ...saved, schema: 'thorvision.workspace/1', ...current, runtimeVersion: release.version, managedMcp, managedSkills,
+    ...withoutAddress(saved), schema: 'thorvision.workspace/1', ...current, runtimeVersion: release.version, managedMcp, managedSkills,
     runtimeHistory: [...history.values()].slice(0, 32),
     runtime: root, releaseFilesSha256: release.filesSha256,
   })]);
   // No filesystem writes until all configuration/skill conflicts have been checked.
   for (const [path, text] of writes) writeSaved(path, text);
   return { configured: true, agent: selected, config: hostPath, ...current, skillRoots,
-    next: 'Restart the chosen agent, trust this workspace if requested, sign in/select a model, then ask it to open_control_panel. Device services are developer-predeployed.' };
+    next: 'Start ThorVision Desktop and connect the device there. Restart the chosen agent, trust this workspace if requested and sign in/select a model. The FrameLab panel is in ThorVision Desktop.' };
 }
 
 export async function doctor(flags) {
@@ -221,8 +234,10 @@ export async function doctor(flags) {
     const current = await context(flags);
     const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
     const { StdioClientTransport } = await import('@modelcontextprotocol/sdk/client/stdio.js');
+    // The server inherits this environment, including THORVISION_GATEWAY_FILE when it is set.
+    const environment = Object.fromEntries(Object.entries(process.env).filter(([, value]) => typeof value === 'string'));
     transport = new StdioClientTransport({ command: process.execPath, args: [fileURLToPath(import.meta.url), 'serve',
-      '--workspace', current.workspace, '--device-url', current.deviceUrl], stderr: 'pipe' });
+      '--workspace', current.workspace], env: environment, stderr: 'pipe' });
     // Child errors are summarized without exposing session-local control tokens.
     transport.stderr?.on('data', () => {});
     client = new Client({ name: 'thorvision-framelab-doctor', version: release.version });
@@ -235,36 +250,6 @@ export async function doctor(flags) {
     const contract = await client.callTool({ name: 'get_sdk_contract', arguments: {} });
     if (contract.isError) throw new Error('SDK reference could not be read.');
     checks.push({ name: 'sdk-contract', ok: true, sdk: release.sdk.sdk_version });
-    const panel = await client.callTool({ name: 'open_control_panel', arguments: { device_status: false } });
-    if (panel.isError) throw new Error('Local control panel did not start.');
-    const connection = JSON.parse(panel.content.find(item => item.type === 'text').text);
-    // Static routes only (never /api/): each response must be byte-identical to the
-    // release-verified control-ui file it maps to, so a fallback HTML page cannot pass.
-    const routes = [
-      ['/', 'control-ui/cameras.html', 'text/html'],
-      ['/cameras', 'control-ui/cameras.html', 'text/html'],
-      ['/prompt-binding.js', 'plugins/thorvision-framelab/hooks/prompt-binding.js', 'text/javascript'],
-      ['/starters.js', 'control-ui/starters.js', 'text/javascript'],
-      ['/prompt-templates.js', 'control-ui/prompt-templates.js', 'text/javascript'],
-      ['/regions.js', 'control-ui/regions.js', 'text/javascript'],
-      ['/cameras.js', 'control-ui/cameras.js', 'text/javascript'],
-      ['/single', 'control-ui/index.html', 'text/html'],
-      ['/app.js', 'control-ui/app.js', 'text/javascript'],
-      ['/style.css', 'control-ui/style.css', 'text/css'],
-    ];
-    // Resolve against the bare origin so the session fragment/token is never reused or reported.
-    const origin = new URL(connection.url).origin;
-    if (!/^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\]):\d+$/.test(origin)) throw new Error('Control UI is not on a loopback address.');
-    for (const [path, file, type] of routes) {
-      const expected = release.files[file];
-      if (!expected) throw new Error(`Release manifest lacks control UI file: ${file}`);
-      const response = await fetch(new URL(path, origin), { redirect: 'error', signal: AbortSignal.timeout(5000) });
-      const bytes = Buffer.from(await response.arrayBuffer());
-      if (!response.ok) throw new Error(`Control UI asset unavailable: ${path}`);
-      if (!(response.headers.get('content-type') || '').startsWith(type)) throw new Error(`Control UI asset has wrong type: ${path}`);
-      if (!bytes.length || sha256(bytes) !== expected) throw new Error(`Control UI route ${path} did not serve ${file}`);
-    }
-    checks.push({ name: 'local-webui', ok: true, paths: routes.map(([path]) => path) });
     if (!flags.offline) {
       const result = await client.callTool({ name: 'get_device_capabilities', arguments: {} }, undefined, { timeout: 20000 });
       const body = result.content.find(item => item.type === 'text')?.text || '';
@@ -281,7 +266,7 @@ export async function doctor(flags) {
       checks.push({ name: 'device-time', status: readiness.timeStatus === 'synchronized' ? 'ready' : 'warning',
         synchronized: readiness.synchronized, source: readiness.source,
         clockSkewSeconds: readiness.clockSkewSeconds, message: readiness.message });
-    } else checks.push({ name: 'device-api', skipped: true, reason: '--offline: no device network request' });
+    } else checks.push({ name: 'device-api', skipped: true, reason: '--offline: no request to ThorVision Desktop or the device' });
     return { ok: true, checks };
   } catch (error) {
     return { ok: false, checks, error: error.message };
@@ -296,7 +281,7 @@ export async function main() {
   const [command = 'help', ...args] = process.argv.slice(2);
   const flags = options(args);
   if (command === 'help' || command === '--help') {
-    console.log('ThorVision FrameLab: setup --agent NAME --workspace DIR --device-url URL [--replace-skill]\nserve [--workspace DIR --device-url URL]\ndoctor --workspace DIR [--offline] [--json]\nverify');
+    console.log('ThorVision FrameLab: setup --agent NAME --workspace DIR [--camera ID] [--replace-skill]\nserve [--workspace DIR] [--camera ID]\ndoctor --workspace DIR [--offline] [--json]\nverify\nThe device is reached through ThorVision Desktop; start it and connect the device there.');
     return;
   }
   if (command === 'verify') {
@@ -308,8 +293,6 @@ export async function main() {
     verifyRelease();
     const current = await context(flags);
     process.env.THORVISION_WORKSPACE = current.workspace;
-    process.env.THORVISION_FRAMELAB_URL = current.deviceUrl;
-    process.env.THORVISION_EXTENSIONS_URL = current.deviceUrl;
     process.env.THORVISION_CAMERA = current.camera;
     process.env.THORVISION_SDK_SNAPSHOT = join(root, 'sdk-snapshot');
     const { startStdioServer } = await import(pathToFileURL(join(root, 'dist/tools/server.js')));

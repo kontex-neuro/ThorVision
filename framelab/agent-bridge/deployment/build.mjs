@@ -50,10 +50,8 @@ for (const path of [join(output, 'compiled'), stage]) {
 mkdirSync(stage, { recursive: true });
 runNode([join(bridge, 'node_modules/typescript/bin/tsc'), '-p', join(deploy, 'tsconfig.json')], bridge);
 cpSync(join(output, 'compiled'), join(stage, 'dist'), { recursive: true });
-for (const name of ['control-ui', 'sdk-snapshot']) {
-  cpSync(join(bridge, name), join(stage, name), { recursive: true,
-    filter: path => !path.split(/[\\/]/).includes('__pycache__') && !path.endsWith('.pyc') });
-}
+cpSync(join(bridge, 'sdk-snapshot'), join(stage, 'sdk-snapshot'), { recursive: true,
+  filter: path => !path.split(/[\\/]/).includes('__pycache__') && !path.endsWith('.pyc') });
 cpSync(join(deploy, 'runtime/bin'), join(stage, 'bin'), { recursive: true });
 for (const name of ['package.json', 'npm-shrinkwrap.json', 'README.md']) cpSync(join(deploy, 'runtime', name), join(stage, name));
 normalizePackageBins(stage);
@@ -77,13 +75,9 @@ for (const [name, source] of [['thorvision-framelab', skill], ['thorvision-analy
     cpSync(join(source, path), target);
   }
 }
-// Both the standalone browser and Claude's native hook load this same composer.
-const promptBinding = 'plugins/thorvision-framelab/hooks/prompt-binding.js';
-cpSync(join(bridge, promptBinding), join(stage, promptBinding));
+// The FrameLab panel is in ThorVision Desktop; no web panel is bundled.
 const sourceFiles = Object.fromEntries([
-  [promptBinding, hash(readFileSync(join(bridge, promptBinding)))],
   ...files(join(bridge, 'src')).filter(path => !path.startsWith('protocol/') && !path.startsWith('test/')).map(path => [`src/${path}`, hash(readFileSync(join(bridge, 'src', path)))]),
-  ...files(join(bridge, 'control-ui')).map(path => [`control-ui/${path}`, hash(readFileSync(join(bridge, 'control-ui', path)))]),
   ...files(deploy).filter(path => !path.startsWith('test/')).map(path => [`deployment/${path}`, hash(readFileSync(join(deploy, path)))]),
 ]);
 const content = hashes(stage);
