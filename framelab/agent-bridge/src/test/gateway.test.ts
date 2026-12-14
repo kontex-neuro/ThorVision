@@ -154,6 +154,8 @@ describe('bridge through a fake gateway', () => {
       assert.equal(result.isError, true);
       assert.equal(textOf(result), detail);
     } finally { await client.close(); }
+    // The tool reads several things at once; let the other requests land before the next test counts calls.
+    await new Promise(done => setTimeout(done, 200));
   });
 
   for (const [status, detail, words] of [

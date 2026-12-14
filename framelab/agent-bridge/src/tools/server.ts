@@ -115,6 +115,8 @@ const text = (value: unknown, isError = false): Result => ({
 /** Resolves a workspace-relative path inside <workspace>/package, refusing escapes and links. */
 export function projectPath(context: ToolContext, path: string): string {
   const root = resolve(context.workspace, 'package');
+  // A backslash separates folders on every platform here, so '..\\x' cannot escape on Linux or macOS.
+  path = path.replace(/\\/g, '/');
   if (isAbsolute(path) || /^[a-zA-Z]:/.test(path)) throw new Error('paths are relative to the extension project');
   const target = resolve(root, normalize(path || '.'));
   if (target !== root && !target.startsWith(root + sep)) throw new Error(`${path}: outside the extension project`);
