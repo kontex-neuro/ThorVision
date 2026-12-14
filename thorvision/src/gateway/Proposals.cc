@@ -137,6 +137,17 @@ QString Proposals::status(const QString &id)
     return _entries.value(id).status;
 }
 
+QVariantMap Proposals::outcome(const QString &id)
+{
+    sweep();
+    const auto found = _entries.constFind(id);
+    if (found == _entries.constEnd()) return {};
+    QVariantMap item;
+    item.insert(QStringLiteral("status"), found->status);
+    item.insert(QStringLiteral("detail"), found->detail);
+    return item;
+}
+
 QStringList Proposals::open_cameras()
 {
     sweep();

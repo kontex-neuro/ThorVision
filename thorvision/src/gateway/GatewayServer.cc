@@ -156,6 +156,7 @@ GatewayServer::GatewayServer(GatewayDevice &device, Proposals &proposals, AgentA
     _job_poll.setInterval(1000);
     connect(&_job_poll, &QTimer::timeout, this, &GatewayServer::poll_job);
     connect(&_proposals, &Proposals::execute, this, &GatewayServer::execute_proposal);
+    _job_open = job_open();
 }
 
 GatewayServer::~GatewayServer() { stop(); }
@@ -167,6 +168,51 @@ QString GatewayServer::url() const { return QStringLiteral("http://127.0.0.1:%1"
 QString GatewayServer::ws_url() const { return QStringLiteral("ws://127.0.0.1:%1").arg(_ws_port); }
 
 QString GatewayServer::discovery_path() const { return _dir + QStringLiteral("/framelab-gateway.json"); }
+
+QVariantMap GatewayServer::new_analysis() const
+{
+    if (_new_digest.isEmpty()) return {};
+    QVariantMap map;
+    map.insert(QStringLiteral("digest"), _new_digest);
+    map.insert(QStringLiteral("name"), _new_name);
+    map.insert(QStringLiteral("stage"), _new_stage);
+    map.insert(QStringLiteral("message"), _new_message);
+    return map;
+}
+
+bool GatewayServer::job_open() const { return _job_starting || !_open_job.isEmpty() || _device.busy(); }
+
+void GatewayServer::update_job_open()
+{
+    const bool open = job_open();
+    if (open == _job_open) return;
+    _job_open = open;
+    emit job_open_changed();
+}
+
+void GatewayServer::device_busy_changed() { update_job_open(); }
+
+void GatewayServer::set_new_analysis(const QString &digest, const QString &name, const QString &stage,
+                                     const QString &message)
+{
+    if (digest == _new_digest && name == _new_name && stage == _new_stage && message == _new_message) return;
+    _new_digest = digest;
+    _new_name = name;
+    _new_stage = stage;
+    _new_message = message;
+    emit new_analysis_changed();
+}
+
+void GatewayServer::note_upload(const QByteArray &body)
+{
+    // Same reply fields ExtensionClient::upload_package reads: `digest` and `manifest.name`.
+    const QJsonObject object = QJsonDocument::fromJson(body).object();
+    const QString digest = object.value(QStringLiteral("digest")).toString();
+    if (digest.isEmpty()) return;
+    const QString name =
+        object.value(QStringLiteral("manifest")).toObject().value(QStringLiteral("name")).toString();
+    set_new_analysis(digest, name, QStringLiteral("uploaded"));
+}
 
 QString GatewayServer::new_token()
 {
@@ -297,8 +343,12 @@ void GatewayServer::stop()
     _job_poll.stop();
     _jobs.clear();
     _open_job.clear();
+    _job_digest.clear();
     _job_starting = false;
     _job_polling = false;
+    // The next connection may be another device; its analyses are unknown here.
+    set_new_analysis(QString(), QString(), QString());
+    update_job_open();
     _http.reset();
 #if defined(QT_WEBSOCKETS_LIB)
     _ws_accepted.clear();
@@ -376,7 +426,7 @@ GatewayPolicy::Snapshot GatewayServer::snapshot()
     GatewayPolicy::Snapshot snapshot;
     snapshot.connected = _http != nullptr && _device.connected() && !_device.base_url().isEmpty();
     snapshot.camera_ids = _device.camera_ids();
-    snapshot.job_open = _job_starting || !_open_job.isEmpty();
+    snapshot.job_open = job_open();
     snapshot.gateway_jobs = _jobs;
     snapshot.proposal_cameras = _proposals.open_cameras();
     snapshot.expected_token = _token;
@@ -472,14 +522,28 @@ void GatewayServer::handle(const QHttpServerRequest &request, QHttpServerRespond
     // Forward. The responder is moved out so the answer can be written when the device replies.
     const Route route = decision.route;
     const QString job = decision.id;
+    const QString digest = decision.digest;
     const bool write = method != QStringLiteral("GET");
+    const bool starts_job = route == Route::Prepare || route == Route::Test;
     const QByteArray content_type =
         body.isEmpty() ? QByteArray() : request.headers().value("Content-Type").toByteArray();
-    if (route == Route::Prepare || route == Route::Test) _job_starting = true;
+    if (starts_job) {
+        _job_starting = true;
+        update_job_open();
+    }
     auto holder = std::make_shared<QHttpServerResponder>(std::move(responder));
     send_device(decision.device_method, decision.device_path, body, content_type, QByteArray(), timeout_for(route),
-                [this, holder, method, path, write, route, job](const DeviceReply &reply) {
-                    if (route == Route::Prepare || route == Route::Test) _job_starting = false;
+                [this, holder, method, path, write, route, job, digest, starts_job](const DeviceReply &reply) {
+                    if (starts_job) {
+                        _job_starting = false;
+                        if (!reply.transport_failed && reply.status >= 200 && reply.status < 300)
+                            note_job_started(reply.body, digest);
+                        else if (!reply.transport_failed)
+                            // The device refused to start the test: that is its outcome.
+                            set_new_analysis(digest, digest == _new_digest ? _new_name : QString(),
+                                             QStringLiteral("failed"), device_message(reply));
+                        update_job_open();
+                    }
                     if (reply.transport_failed) {
                         const QString detail = write ? uncertain_write : tr("No answer from the device.");
                         write_error(*holder, 504, QStringLiteral("device_unreachable"), detail);
@@ -488,7 +552,7 @@ void GatewayServer::handle(const QHttpServerRequest &request, QHttpServerRespond
                     }
                     if (route == Route::Job) note_job_state(job, reply.status, reply.body);
                     if (reply.status >= 200 && reply.status < 300) {
-                        if (route == Route::Prepare || route == Route::Test) note_job_started(reply.body);
+                        if (route == Route::UploadPackage) note_upload(reply.body);
                         QHttpHeaders headers;
                         if (!reply.content_type.isEmpty())
                             headers.append(QHttpHeaders::WellKnownHeader::ContentType, reply.content_type);
@@ -596,22 +660,52 @@ void GatewayServer::execute_proposal(const QString &id)
                 });
 }
 
-void GatewayServer::note_job_started(const QByteArray &body)
+void GatewayServer::note_job_started(const QByteArray &body, const QString &digest)
 {
-    const QString id = QJsonDocument::fromJson(body).object().value(QStringLiteral("id")).toString();
+    const QJsonObject object = QJsonDocument::fromJson(body).object();
+    const QString id = object.value(QStringLiteral("id")).toString();
     if (id.isEmpty()) return;
     if (!_jobs.contains(id)) _jobs.append(id);
     _open_job = id;
+    _job_digest = digest;
+    // A test of another analysis than the last upload makes that one the new analysis; its
+    // name is then not known here (the panel looks it up in the package list).
+    set_new_analysis(digest, digest == _new_digest ? _new_name : QString(), QStringLiteral("testing"));
     _job_poll.start();
+    update_job_open();
+    // A job that is already finished in its start reply needs no poll.
+    const QString state = object.value(QStringLiteral("state")).toString();
+    if (!state.isEmpty() && state != QStringLiteral("running")) note_job_state(id, 200, body);
 }
 
 void GatewayServer::note_job_state(const QString &id, int status, const QByteArray &body)
 {
     if (id.isEmpty() || id != _open_job) return;
-    const QString state = QJsonDocument::fromJson(body).object().value(QStringLiteral("state")).toString();
+    const QJsonObject object = QJsonDocument::fromJson(body).object();
+    const QString state = object.value(QStringLiteral("state")).toString();
     if (status == 404 || (status == 200 && state != QStringLiteral("running"))) {
         _open_job.clear();
         _job_poll.stop();
+        const QString digest = _job_digest;
+        _job_digest.clear();
+        if (!digest.isEmpty() && digest == _new_digest) {
+            if (status == 404 || state == QStringLiteral("cancelled")) {
+                // No result: the analysis counts as not tested.
+                set_new_analysis(_new_digest, _new_name, QStringLiteral("uploaded"));
+            } else if (state == QStringLiteral("succeeded")) {
+                set_new_analysis(_new_digest, _new_name, QStringLiteral("tested"));
+            } else {
+                // Same fields, same order as ExtensionClient::watch_job.
+                const QJsonObject report = object.value(QStringLiteral("report")).toObject();
+                QString message =
+                    report.value(QStringLiteral("fault")).toObject().value(QStringLiteral("message")).toString();
+                if (message.isEmpty()) message = report.value(QStringLiteral("error")).toString();
+                if (message.isEmpty()) message = object.value(QStringLiteral("error")).toString();
+                if (message.isEmpty()) message = tr("The device ended the test with state \"%1\".").arg(state);
+                set_new_analysis(_new_digest, _new_name, QStringLiteral("failed"), message);
+            }
+        }
+        update_job_open();
     }
 }
 

@@ -53,6 +53,9 @@ public:
 
     Q_INVOKABLE bool confirm(const QString &id);
     Q_INVOKABLE bool decline(const QString &id);
+    // For the Desktop panel: {status, detail} of a proposal, empty when it is unknown (or dropped
+    // after retention).
+    Q_INVOKABLE QVariantMap outcome(const QString &id);
 
     // Final result of a confirmed proposal: "done", "failed" or "stale".
     void finish(const QString &id, const QString &status, const QString &detail = {});

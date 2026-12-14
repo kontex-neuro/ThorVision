@@ -66,6 +66,8 @@ set(cpp_files
     src/Config.cc
     src/ExtensionClient.h
     src/ExtensionClient.cc
+    src/ProcessedPreviewItem.h
+    src/ProcessedPreviewItem.cc
     src/gateway/GatewayPolicy.h
     src/gateway/GatewayPolicy.cc
     src/gateway/Proposals.h
@@ -77,6 +79,8 @@ set(cpp_files
     src/gateway/GatewayServer.h
     src/gateway/GatewayServer.cc
     src/gateway/ExtensionClientDevice.h
+    src/gateway/QuickFrameSource.h
+    src/gateway/QuickFrameSource.cc
 )
 set(resources
     ../resources/camera-connect.gif

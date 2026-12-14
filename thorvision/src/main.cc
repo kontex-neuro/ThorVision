@@ -18,6 +18,7 @@
 #include "ExtensionClient.h"
 #include "Config.h"
 #include "HttpServer.h"
+#include "ProcessedPreviewItem.h"
 #include "Recorder.h"
 #include "Server.h"
 #include "UpdateController.h"
@@ -27,6 +28,7 @@
 #include "gateway/ExtensionClientDevice.h"
 #include "gateway/GatewayServer.h"
 #include "gateway/Proposals.h"
+#include "gateway/QuickFrameSource.h"
 
 #ifndef THORVISION_DESKTOP_VERSION
 #define THORVISION_DESKTOP_VERSION "unknown"
@@ -120,9 +122,15 @@ int main(int argc, char *argv[])
     GatewayServer framelab_gateway(
         framelab_device, framelab_proposals, framelab_activity, QString::fromLatin1(THORVISION_DESKTOP_VERSION)
     );
-    // No frame source yet: GET /desktop/v1/cameras/{id}/frame answers frame_unavailable until a
-    // UI package supplies one.
+    // The frame source needs the QML scene; it is set once the window exists (below).
     framelab_gateway.set_store(&framelab_store);
+    // Desktop's own device operations (apply, stop, test) count as an open job for the agent.
+    QObject::connect(
+        &framelab,
+        &ExtensionClient::message_changed,
+        &framelab_gateway,
+        &GatewayServer::device_busy_changed
+    );
     QObject::connect(
         &framelab,
         &ExtensionClient::connection_changed,
@@ -143,6 +151,9 @@ int main(int argc, char *argv[])
     qmlRegisterUncreatableType<UpdateController>(
         "App.Theme", 0, 1, "UpdateState", "UpdateController is provided as the Update singleton"
     );
+    // Processed (device-drawn) preview on a camera tile; reads frames from `framelab`.
+    ProcessedPreviewItem::set_client(&framelab);
+    qmlRegisterType<ProcessedPreviewItem>("App.Theme", 0, 1, "ProcessedPreviewItem");
 
     const auto &root_context = engine.rootContext();
     root_context->setContextProperty("CameraModel", &camera_model);
@@ -151,6 +162,7 @@ int main(int argc, char *argv[])
     root_context->setContextProperty("Server", &server);
     root_context->setContextProperty("Config", &config);
     root_context->setContextProperty("Update", &update_controller);
+    root_context->setContextProperty("FrameLab", &framelab);
     root_context->setContextProperty("FrameLabProposals", &framelab_proposals);
     root_context->setContextProperty("FrameLabActivity", &framelab_activity);
     root_context->setContextProperty("FrameLabGateway", &framelab_gateway);
@@ -302,6 +314,10 @@ int main(int argc, char *argv[])
 
     auto root_object = static_cast<QQuickWindow *>(engine.rootObjects().first());
     assert(root_object && "[qml] Could not find qml root object");
+
+    // Camera frames for the agent (GET /desktop/v1/cameras/{id}/frame), from the camera tiles.
+    QuickFrameSource framelab_frames(camera_model, root_object);
+    framelab_gateway.set_frame_source(&framelab_frames);
 
     const bool check_startup = app.arguments().contains("--check-startup");
     bool rendered = false;

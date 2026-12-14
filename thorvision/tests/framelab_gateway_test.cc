@@ -941,9 +941,11 @@ public:
     QString url;
     QStringList cameras;
     bool is_connected = true;
+    bool is_busy = false;
     QString base_url() const override { return is_connected ? url : QString(); }
     QStringList camera_ids() const override { return cameras; }
     bool connected() const override { return is_connected; }
+    bool busy() const override { return is_busy; }
 };
 
 struct DeviceRequest {
@@ -1539,6 +1541,166 @@ void relay_test()
         check(wait_for([&] { return agent_closed && device_closed; }, 5000), "stop closes every relay, both sides");
     }
 }
+
+// ---------------------------------------------------------------------------------------------
+// new_analysis and job_open for the Desktop panel
+
+void new_analysis_test()
+{
+    std::printf("-- new analysis and job_open\n");
+    QTcpServer fake;
+    check(fake.listen(QHostAddress::LocalHost, 0), "fake device listens");
+    if (!fake.isListening()) return;
+    QList<DeviceRequest> requests;
+    QHash<QByteArray, QByteArray> jobs;  // job id -> GET /jobs/{id} body
+    int next_job = 1;
+    QByteArray refuse_test;  // non-empty: POST test answers 409 with this error
+
+    QObject::connect(&fake, &QTcpServer::newConnection, [&] {
+        while (fake.hasPendingConnections()) {
+            QTcpSocket *socket = fake.nextPendingConnection();
+            QObject::connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+            QObject::connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
+                const QByteArray pending = socket->peek(socket->bytesAvailable());
+                const qsizetype end = pending.indexOf("\r\n\r\n");
+                if (end < 0) return;
+                const QByteArray head = pending.left(end);
+                qint64 length = 0;
+                for (const QByteArray &line : head.split('\n')) {
+                    const QByteArray lower = line.trimmed().toLower();
+                    if (lower.startsWith("content-length:")) length = lower.mid(15).trimmed().toLongLong();
+                }
+                if (pending.size() < end + 4 + length) return;
+                socket->read(end + 4 + length);
+                const QList<QByteArray> first = head.left(head.indexOf("\r\n")).split(' ');
+                DeviceRequest request;
+                request.method = first.value(0);
+                request.target = first.value(1);
+                requests.append(request);
+
+                int status = 404;
+                QByteArray body = R"({"error":"not found"})";
+                const QByteArray path = request.target;
+                if (request.method == "POST" && path == "/framelab/v1/packages") {
+                    status = 200;
+                    body = R"({"digest":")" + digest.toLatin1() + R"(","manifest":{"name":"Mouse tracker","version":"1"}})";
+                } else if (request.method == "POST" && path == "/framelab/v1/packages/" + digest.toLatin1() + "/test") {
+                    if (!refuse_test.isEmpty()) {
+                        status = 409;
+                        body = R"({"error":")" + refuse_test + R"("})";
+                    } else {
+                        const QByteArray id = "job" + QByteArray::number(next_job++);
+                        jobs.insert(id, R"({"id":")" + id + R"(","state":"running"})");
+                        status = 200;
+                        body = jobs.value(id);
+                    }
+                } else if (request.method == "GET" && path.startsWith("/framelab/v1/jobs/")) {
+                    const QByteArray id = path.mid(18);
+                    if (jobs.contains(id)) {
+                        status = 200;
+                        body = jobs.value(id);
+                    }
+                }
+                socket->write("HTTP/1.1 " + QByteArray::number(status) +
+                              " X\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: " +
+                              QByteArray::number(body.size()) + "\r\n\r\n" + body);
+                socket->disconnectFromHost();
+            });
+        }
+    });
+
+    QTemporaryDir dir;
+    FakeGatewayDevice device;
+    device.url = QStringLiteral("http://127.0.0.1:%1/framelab").arg(fake.serverPort());
+    device.cameras = {QStringLiteral("cam0")};
+    Proposals proposals;
+    AgentActivity activity;
+    GatewayServer gateway(device, proposals, activity, QStringLiteral("9.9.9-test"), dir.path());
+    int analysis_signals = 0;
+    int job_signals = 0;
+    QObject::connect(&gateway, &GatewayServer::new_analysis_changed, [&] { ++analysis_signals; });
+    QObject::connect(&gateway, &GatewayServer::job_open_changed, [&] { ++job_signals; });
+    QNetworkAccessManager client;
+    check(gateway.start(), "gateway starts for new_analysis");
+    const QString base = gateway.url();
+    const QByteArray bearer = "Bearer " + gateway.token().toLatin1();
+    const QList<QPair<QByteArray, QByteArray>> auth = {{"Authorization", bearer}};
+    const QString test_url = base + "/framelab/v1/packages/" + digest + "/test";
+    const auto stage = [&] { return gateway.new_analysis().value("stage").toString(); };
+
+    check(gateway.new_analysis().isEmpty() && !gateway.job_open(), "no new analysis and no job at start");
+
+    // Upload -> uploaded.
+    Reply reply = call(client, "POST", base + "/framelab/v1/packages", "archive bytes",
+                       {{"Authorization", bearer}, {"Content-Type", "application/octet-stream"}});
+    check(reply.status == 200, "upload is forwarded");
+    QVariantMap analysis = gateway.new_analysis();
+    check(analysis.value("digest").toString() == digest && analysis.value("name").toString() == "Mouse tracker" &&
+              analysis.value("stage").toString() == "uploaded" && analysis.value("message").toString().isEmpty(),
+          "upload -> {digest, name from manifest, stage uploaded, no message}");
+    check(analysis_signals == 1, "new_analysis_changed once for the upload");
+
+    // Test job running -> testing, job_open.
+    reply = call(client, "POST", test_url, {}, auth);
+    check(reply.status == 200 && reply.json.value("id").toString() == "job1", "test job starts through the gateway");
+    check(stage() == "testing" && gateway.new_analysis().value("name").toString() == "Mouse tracker",
+          "test job running -> testing, name kept");
+    check(gateway.job_open() && job_signals >= 1, "job_open while the test job runs");
+    qsizetype before = requests.size();
+    reply = call(client, "POST", test_url, {}, auth);
+    check(reply.status == 409 && reply.json.value("error").toString() == "busy" && requests.size() == before,
+          "a second test while one runs is busy and reaches nobody");
+
+    // Finished ok -> tested.
+    jobs.insert("job1", R"({"id":"job1","state":"succeeded","report":{"frames":120}})");
+    check(wait_for([&] { return stage() == "tested"; }, 5000), "test job finished ok -> tested");
+    check(gateway.new_analysis().value("message").toString().isEmpty(), "a passed test has no message");
+    check(!gateway.job_open(), "job_open ends with the job");
+
+    // Finished with an error -> failed with the device's message.
+    reply = call(client, "POST", test_url, {}, auth);
+    check(reply.status == 200 && reply.json.value("id").toString() == "job2" && stage() == "testing",
+          "second test job -> testing");
+    const QString fault = QStringLiteral("Traceback (most recent call last): model file 'arena.onnx' not found");
+    jobs.insert("job2", R"({"id":"job2","state":"failed","report":{"fault":{"message":")" + fault.toUtf8() +
+                            R"("}}})");
+    check(wait_for([&] { return stage() == "failed"; }, 5000), "test job finished with an error -> failed");
+    check(gateway.new_analysis().value("message").toString() == fault,
+          "failed carries the device's message unchanged");
+    check(!gateway.job_open(), "job_open ends with the failed job");
+
+    // A new upload starts over; a refused test start is failed with the device's message.
+    call(client, "POST", base + "/framelab/v1/packages", "archive bytes",
+         {{"Authorization", bearer}, {"Content-Type", "application/octet-stream"}});
+    check(stage() == "uploaded" && gateway.new_analysis().value("message").toString().isEmpty(),
+          "a new upload -> uploaded again");
+    refuse_test = "runtime mismatch: the camera runtime is 3.1";
+    reply = call(client, "POST", test_url, {}, auth);
+    check(reply.status == 409 && reply.json.value("error").toString() == "device_error", "refused test start");
+    check(stage() == "failed" &&
+              gateway.new_analysis().value("message").toString() == "runtime mismatch: the camera runtime is 3.1",
+          "refused test start -> failed with the device's message");
+    check(!gateway.job_open(), "no job after a refused start");
+    refuse_test.clear();
+
+    // job_open follows GatewayDevice::busy().
+    job_signals = 0;
+    device.is_busy = true;
+    gateway.device_busy_changed();
+    check(gateway.job_open() && job_signals == 1, "job_open is true while Desktop is busy");
+    before = requests.size();
+    reply = call(client, "POST", test_url, {}, auth);
+    check(reply.status == 409 && reply.json.value("error").toString() == "busy" && requests.size() == before,
+          "a test while Desktop is busy is busy and reaches nobody");
+    gateway.device_busy_changed();
+    check(job_signals == 1, "no signal when nothing changed");
+    device.is_busy = false;
+    gateway.device_busy_changed();
+    check(!gateway.job_open() && job_signals == 2, "job_open ends when Desktop is no longer busy");
+
+    gateway.stop();
+    check(gateway.new_analysis().isEmpty(), "stop forgets the new analysis");
+}
 }  // namespace
 
 int main(int argc, char *argv[])
@@ -1554,6 +1716,7 @@ int main(int argc, char *argv[])
     server_test();
     desktop_routes_test();
     relay_test();
+    new_analysis_test();
     std::printf("%s (%d failure(s))\n", failures ? "FAILED" : "PASSED", failures);
     return failures;
 }

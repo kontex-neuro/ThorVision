@@ -21,6 +21,9 @@ class CameraItem : public QObject
     Q_PROPERTY(QVector<QString> caps READ caps NOTIFY caps_changed)
     Q_PROPERTY(QVector<QString> codecs READ codecs NOTIFY codecs_changed)
     Q_PROPERTY(QString xdaq_timestamp READ xdaq_timestamp NOTIFY metadata_changed)
+    // FrameLab panel: device camera id and whether Desktop receives its video.
+    Q_PROPERTY(QString stable_id READ stable_id CONSTANT)
+    Q_PROPERTY(bool streaming READ streaming NOTIFY stream_status_changed)
 
 public:
     explicit CameraItem(std::unique_ptr<Camera> camera, QObject *parent = nullptr);

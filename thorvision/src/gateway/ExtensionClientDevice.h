@@ -12,6 +12,7 @@ public:
     QString base_url() const override { return _client.extensions_url(); }
     QStringList camera_ids() const override { return _client.camera_ids(); }
     bool connected() const override { return _client.connected(); }
+    bool busy() const override { return _client.busy(); }
 
 private:
     const ExtensionClient &_client;

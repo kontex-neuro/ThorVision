@@ -7,6 +7,7 @@
 #include <QString>
 #include <QStringList>
 #include <QTimer>
+#include <QVariantMap>
 #include <functional>
 #include <memory>
 
@@ -44,6 +45,9 @@ public:
     virtual QString base_url() const = 0;
     virtual QStringList camera_ids() const = 0;
     virtual bool connected() const = 0;
+    // True while Desktop itself is running a device operation (ExtensionClient::busy()). The
+    // gateway then treats a job as open; call GatewayServer::device_busy_changed() on changes.
+    virtual bool busy() const = 0;
 };
 
 // Loopback HTTP gateway between the agent bridge and the device (spec 3).
@@ -56,6 +60,12 @@ class GatewayServer : public QObject
     Q_OBJECT
     Q_PROPERTY(bool running READ running NOTIFY running_changed)
     Q_PROPERTY(int port READ port NOTIFY running_changed)
+    // The analysis the agent last sent through the gateway, for the Desktop panel:
+    // {digest, name, stage: "uploaded" | "testing" | "tested" | "failed", message}; empty map
+    // when there is none. `message` is the device's own text for a failed test, else empty.
+    Q_PROPERTY(QVariantMap new_analysis READ new_analysis NOTIFY new_analysis_changed)
+    // A prepare/test job is starting or running through the gateway, or Desktop is busy.
+    Q_PROPERTY(bool job_open READ job_open NOTIFY job_open_changed)
 
 public:
     // `discovery_dir` defaults to QDir::homePath() + "/.thorvision" when empty.
@@ -71,6 +81,8 @@ public:
     QString ws_url() const;
     QString token() const { return _token; }
     QString discovery_path() const;
+    QVariantMap new_analysis() const;
+    bool job_open() const;
 
     // Optional. Without a store the region route answers `"region": null`; without a frame
     // source the frame route answers `frame_unavailable`. Not owned.
@@ -84,9 +96,13 @@ public:
 public slots:
     bool start();
     void stop();
+    // Re-reads GatewayDevice::busy() for `job_open`.
+    void device_busy_changed();
 
 signals:
     void running_changed();
+    void new_analysis_changed();
+    void job_open_changed();
     // POST /desktop/v1/focus: bring up the FrameLab view; `camera` is empty when none was named.
     void focus_requested(const QString &camera);
 
@@ -124,6 +140,14 @@ private:
     bool _job_starting = false;
     bool _job_polling = false;
     QTimer _job_poll;
+    QString _job_digest;     // analysis of _open_job
+    bool _job_open = false;  // last value announced with job_open_changed
+
+    // Last analysis the agent sent (see new_analysis).
+    QString _new_digest;
+    QString _new_name;
+    QString _new_stage;
+    QString _new_message;
 
     DesktopStore *_store = nullptr;
     FrameSource *_frames = nullptr;
@@ -138,8 +162,12 @@ private:
                      const QByteArray &content_type, const QByteArray &idempotency_key, int timeout_ms,
                      DeviceDone done);
     void execute_proposal(const QString &id);
-    void note_job_started(const QByteArray &body);
+    void note_job_started(const QByteArray &body, const QString &digest);
     void note_job_state(const QString &id, int status, const QByteArray &body);
+    void note_upload(const QByteArray &body);
+    void set_new_analysis(const QString &digest, const QString &name, const QString &stage,
+                          const QString &message = {});
+    void update_job_open();
     void poll_job();
     void answer_local(const GatewayPolicy::Decision &decision, const GatewayPolicy::BodyCheck &check,
                       const QString &method, const QString &path, QHttpServerResponder &responder);
