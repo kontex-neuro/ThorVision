@@ -27,6 +27,42 @@ Item {
         return !!(entry && entry.active && entry.run && entry.run.state === "running");
     }
     property bool show_processed: false
+
+    // View zoom while the area of interest is edited: scroll zooms at the pointer, a right or
+    // middle button drag moves the view. The video, the processed video and the area editor
+    // share one transform, so the area keeps its place on the picture.
+    readonly property bool area_editing: stable_id !== "" && AppSettings.area_edit_camera === stable_id
+    property real view_scale: 1
+    property real view_dx: 0
+    property real view_dy: 0
+    readonly property real view_w: video_container.width - 2 * video_container.border.width
+    readonly property real view_h: video_container.height - 2 * video_container.border.width
+
+    function view_clamp() {
+        view_dx = Math.min(0, Math.max(view_w * (1 - view_scale), view_dx));
+        view_dy = Math.min(0, Math.max(view_h * (1 - view_scale), view_dy));
+    }
+
+    function view_zoom_at(x, y, factor) {
+        const margin = video_container.border.width;
+        const next = Math.min(8, Math.max(1, view_scale * factor));
+        const px = (x - margin - view_dx) / view_scale;
+        const py = (y - margin - view_dy) / view_scale;
+        view_scale = next;
+        view_dx = x - margin - px * next;
+        view_dy = y - margin - py * next;
+        view_clamp();
+    }
+
+    function view_reset() {
+        view_scale = 1;
+        view_dx = 0;
+        view_dy = 0;
+    }
+
+    onArea_editingChanged: view_reset()
+    onWidthChanged: view_clamp()
+    onHeightChanged: view_clamp()
     readonly property bool processed_shown: show_processed && analysis_running
 
     // FrameLab analysis area saved for this camera ({} when none).
@@ -52,12 +88,43 @@ Item {
         color: Colour.video
         border.color: (preview.selected_camera_index === CameraModel.selected_camera_index) ? Colour.accent : Colour.video_border
         border.width: 3
+        clip: preview.view_scale > 1
+
+        WheelHandler {
+            enabled: preview.area_editing
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+            onWheel: event => preview.view_zoom_at(point.position.x, point.position.y, event.angleDelta.y > 0 ? 1.25 : 0.8)
+        }
+
+        DragHandler {
+            id: view_drag
+            property real from_dx: 0
+            property real from_dy: 0
+            enabled: preview.area_editing && preview.view_scale > 1
+            target: null
+            acceptedButtons: Qt.RightButton | Qt.MiddleButton
+            onActiveChanged: {
+                from_dx = preview.view_dx;
+                from_dy = preview.view_dy;
+            }
+            onTranslationChanged: {
+                if (!active)
+                    return;
+                preview.view_dx = from_dx + translation.x;
+                preview.view_dy = from_dy + translation.y;
+                preview.view_clamp();
+            }
+        }
 
         Loader {
             id: video_loader
             objectName: "loader"
             anchors.fill: parent
             anchors.margins: video_container.border.width
+            transform: [
+                Scale { xScale: preview.view_scale; yScale: preview.view_scale },
+                Translate { x: preview.view_dx; y: preview.view_dy }
+            ]
             source: Qt.platform.os === "windows" ? "D3D11GstVideoItem.qml" : "GLGstVideoItem.qml"
         }
 
@@ -75,6 +142,10 @@ Item {
             anchors.margins: video_container.border.width
             visible: preview.processed_shown
             camera: preview.stable_id
+            transform: [
+                Scale { xScale: preview.view_scale; yScale: preview.view_scale },
+                Translate { x: preview.view_dx; y: preview.view_dy }
+            ]
 
             Rectangle {
                 visible: !processed.fresh
@@ -111,6 +182,39 @@ Item {
             camera: preview.stable_id
             source_size: AppSettings.area_source_of(preview.quality)
             saved: preview.area_saved
+            view_scale: preview.view_scale
+            transform: [
+                Scale { xScale: preview.view_scale; yScale: preview.view_scale },
+                Translate { x: preview.view_dx; y: preview.view_dy }
+            ]
+        }
+
+        // Zoom level and a way back, only while zoomed in.
+        Rectangle {
+            visible: preview.view_scale > 1
+            anchors.left: parent.left
+            anchors.bottom: parent.bottom
+            anchors.margins: 10
+            width: view_label.implicitWidth + 16
+            height: 22
+            radius: 2
+            color: Colour.framelab_overlay
+            border.color: Colour.text
+            border.width: 1
+
+            Text {
+                id: view_label
+                anchors.centerIn: parent
+                text: qsTr("%1× · Reset zoom").arg(preview.view_scale.toFixed(1))
+                font: AppFont.camera_settings_info
+                color: Colour.text
+            }
+
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: preview.view_reset()
+            }
         }
     }
 

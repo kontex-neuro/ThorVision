@@ -76,7 +76,7 @@ Item {
             if (n === 5 && what === "cameras" && parts[4] === "frame" && method === "GET")
                 return qsTr("Looked at %1").arg(cam(3));
             if (n === 5 && what === "cameras" && parts[4] === "region" && method === "GET")
-                return qsTr("Read the analysis area of %1").arg(cam(3));
+                return qsTr("Read the area of interest of %1").arg(cam(3));
         } else if (n === 1 && method === "GET") {
             if (parts[0] === "cameras")
                 return qsTr("Listed the cameras");

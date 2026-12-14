@@ -49,11 +49,13 @@ Item {
     // Current gesture: {mode: "draw" | "move" | "resize", anchor: [x, y], tool, from: [x, y], shape}.
     property var gesture: null
 
-    readonly property int handle_size: 8
+    // Zoom of the view this editor sits in; handles keep their size on screen.
+    property real view_scale: 1
+    readonly property real handle_size: 8 / view_scale
 
     activeFocusOnTab: editing
     Accessible.role: Accessible.Graphic
-    Accessible.name: qsTr("Analysis area editor")
+    Accessible.name: qsTr("Area of interest editor")
     Accessible.description: qsTr("Arrow keys move the area. Hold Ctrl to move ten pixels. Shift with an arrow key changes its size. Press Enter to place an area when there is none.")
 
     onEditingChanged: {

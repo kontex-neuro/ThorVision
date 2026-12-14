@@ -387,14 +387,10 @@ Rectangle {
                 title: qsTr("New analysis not tested yet"),
                 message: qsTr("Test it on the camera before running it.")
             };
-        if (active_info)
-            return {
-                title: qsTr("What would you like to change?"),
-                message: qsTr("Describe the change in your agent’s chat.")
-            };
+        // Nothing to do next: no text.
         return {
-            title: qsTr("Tell your agent what to analyse"),
-            message: qsTr("Describe the task in your agent’s chat, for example what to track or count.")
+            title: "",
+            message: ""
         };
     }
 
@@ -727,9 +723,9 @@ Rectangle {
         const draft = AppSettings.area_draft;
         if (draft) {
             const current = area_set && JSON.stringify(draft) === JSON.stringify(AppSettings.area_initial);
-            return (current ? qsTr("Current saved area. ") : "") + qsTr("Drag the area to move it, or drag outside it to draw a new one.");
+            return (current ? qsTr("Current saved area. ") : "") + qsTr("Drag the area to move it, or drag outside it to draw a new one. Scroll to zoom.");
         }
-        return AppSettings.area_tool === "circle" ? qsTr("Drag from the center outward.") : qsTr("Drag from one corner to the opposite corner.");
+        return AppSettings.area_tool === "circle" ? qsTr("Drag from the center outward. Scroll to zoom.") : qsTr("Drag from one corner to the opposite corner. Scroll to zoom.");
     }
 
     Connections {
@@ -903,7 +899,8 @@ Rectangle {
                     Layout.preferredWidth: 1
                 }
                 FrameLabReading {
-                    label: qsTr("New analysis")
+                    visible: panel.readings[3].kind !== "none"
+                    label: qsTr("From your agent")
                     kind: panel.readings[3].kind
                     word: panel.readings[3].word
                     Layout.fillWidth: true
@@ -939,7 +936,7 @@ Rectangle {
 
             // 5. Next step
             ColumnLayout {
-                visible: !(panel.problem && panel.problem.from_step)
+                visible: !(panel.problem && panel.problem.from_step) && panel.step.title !== ""
                 spacing: 4
                 Layout.fillWidth: true
 
@@ -1057,7 +1054,7 @@ Rectangle {
                 Layout.fillWidth: true
 
                 Text {
-                    text: qsTr("Analysis area")
+                    text: panel.area_set ? qsTr("Area of Interest (AOI) · set") : qsTr("Area of Interest (AOI) · not set")
                     font: AppFont.framelab_title
                     color: Colour.text
                     Layout.fillWidth: true
@@ -1065,17 +1062,10 @@ Rectangle {
                     Accessible.name: text
                 }
 
-                Text {
-                    text: panel.area_set ? qsTr("Analysis area: set") : qsTr("Analysis area: not set")
-                    font: AppFont.framelab_text
-                    color: Colour.text
-                    Layout.fillWidth: true
-                }
-
                 // Not editing: the entry point.
                 FrameLabButton {
                     visible: !panel.area_here
-                    text: panel.area_set ? qsTr("Change analysis area") : qsTr("Set analysis area")
+                    text: panel.area_set ? qsTr("Change area") : qsTr("Set area")
                     enabled: panel.area_unavailable === ""
                     onClicked: panel.area_open()
                 }
@@ -1104,13 +1094,6 @@ Rectangle {
                         Layout.fillWidth: true
                     }
 
-                    Text {
-                        text: qsTr("Shape for a new area")
-                        font: AppFont.framelab_label
-                        color: Colour.framelab_subtle_text
-                        Layout.fillWidth: true
-                    }
-
                     RowLayout {
                         spacing: 6
                         Layout.fillWidth: true
@@ -1132,14 +1115,31 @@ Rectangle {
                             ]
 
                             delegate: FrameLabButton {
+                                id: shape_button
                                 required property var modelData
                                 text: modelData.label
+                                ToolTip.visible: hovered
+                                ToolTip.delay: 500
+                                ToolTip.text: modelData.label
+                                // The shape itself instead of its name.
+                                contentItem: Item {
+                                    implicitWidth: 28
+                                    implicitHeight: 18
+                                    Rectangle {
+                                        anchors.centerIn: parent
+                                        width: shape_button.modelData.tool === "rectangle" ? 26 : 16
+                                        height: 16
+                                        radius: shape_button.modelData.tool === "circle" ? 8 : 0
+                                        color: "transparent"
+                                        border.color: Colour.text
+                                        border.width: 2
+                                    }
+                                }
                                 primary: AppSettings.area_tool === modelData.tool
                                 enabled: !panel.area_asking
                                 Accessible.role: Accessible.RadioButton
                                 Accessible.checkable: true
                                 Accessible.checked: AppSettings.area_tool === modelData.tool
-                                Layout.fillWidth: true
                                 Keys.onEscapePressed: panel.area_cancel()
                                 onClicked: AppSettings.area_tool = modelData.tool
                             }
@@ -1154,13 +1154,6 @@ Rectangle {
                         Layout.fillWidth: true
                     }
 
-                    Text {
-                        text: qsTr("Keyboard: click the picture or press Tab to reach it. Arrow keys move the area, Ctrl with an arrow moves ten pixels, Shift with an arrow changes the size. Enter places an area when there is none. Escape cancels.")
-                        font: AppFont.framelab_small
-                        color: Colour.framelab_subtle_text
-                        wrapMode: Text.WordWrap
-                        Layout.fillWidth: true
-                    }
 
                     Text {
                         visible: AppSettings.area_error !== ""
@@ -1217,7 +1210,7 @@ Rectangle {
 
                     FrameLabConfirmCard {
                         visible: panel.area_clear_asked && AppSettings.area_leave_action === ""
-                        title: qsTr("Clear the analysis area?")
+                        title: qsTr("Clear the area of interest?")
                         message: qsTr("The area saved for %1 is removed.").arg(panel.camera_name)
                         camera_name: panel.camera_name
                         confirm_text: qsTr("Clear area")

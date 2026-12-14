@@ -304,7 +304,7 @@ Item {
 
             Text {
                 visible: page.camera_id !== ""
-                text: page.area_set ? qsTr("An analysis area is saved for this camera. It is included in the copied text.") : qsTr("No analysis area is saved for this camera.")
+                text: page.area_set ? qsTr("An area of interest is saved for this camera. It is included in the copied text.") : qsTr("No area of interest is saved for this camera.")
                 font: AppFont.framelab_small
                 color: Colour.framelab_subtle_text
                 wrapMode: Text.WordWrap
