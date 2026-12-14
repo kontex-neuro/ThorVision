@@ -72,6 +72,8 @@ set(cpp_files
     src/gateway/Proposals.cc
     src/gateway/AgentActivity.h
     src/gateway/AgentActivity.cc
+    src/gateway/DesktopStore.h
+    src/gateway/DesktopStore.cc
     src/gateway/GatewayServer.h
     src/gateway/GatewayServer.cc
     src/gateway/ExtensionClientDevice.h
@@ -334,6 +336,7 @@ if(THORVISION_BUILD_FRAMELAB_CHECKS)
         src/gateway/GatewayPolicy.cc src/gateway/GatewayPolicy.h
         src/gateway/Proposals.cc src/gateway/Proposals.h
         src/gateway/AgentActivity.cc src/gateway/AgentActivity.h
+        src/gateway/DesktopStore.cc src/gateway/DesktopStore.h
         src/gateway/GatewayServer.cc src/gateway/GatewayServer.h)
     set_target_properties(framelab_gateway_test PROPERTIES AUTOMOC ON)
     target_compile_features(framelab_gateway_test PRIVATE cxx_std_23)
