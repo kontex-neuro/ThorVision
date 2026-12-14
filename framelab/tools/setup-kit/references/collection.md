@@ -2,7 +2,7 @@
 
 ## Export a developer revision
 
-Use `scripts/build_setup.py` after changing the MCP, local server, WebUI, authoring skills, or installer. Supply current source and a verified complete distribution folder, or a ZIP containing only that distribution. For a previous outer handoff, extract it and select `payload/FrameLab`; the outer guides are not distribution members. The reference supplies the verified dependency cache; the new runtime comes from the selected checkout.
+Use `scripts/build_setup.py` after changing the MCP, authoring skills, or installer. Supply current source and a verified complete distribution folder, or a ZIP containing only that distribution. For a previous outer handoff, extract it and select `payload/FrameLab`; the outer guides are not distribution members. The reference supplies the verified dependency cache; the new runtime comes from the selected checkout.
 
 The script calls the standalone builder with the selected skill directory. It assembles the runtime archive, current installer adapters, authoring skills, and locked source snapshot. It verifies the cache against the runtime lock before reuse. The new distribution uses standalone MCP and skills for Claude Code. Collection of archived native mod packages preserves their original payload.
 
@@ -10,7 +10,7 @@ The exporter records a `developerBuild` provenance object and new file hashes. H
 
 In the demo edition, user requests describe only the desired detection, overlays, zones and counts. The exporter refreshes `DEMO-PROMPTS.md` so an older reference kit cannot carry technical restore instructions into the new user guide. The collector generates the same plain requests under `prompts/` and keeps exact recipe restoration, tool names and identity checks in `AI-INSTALL.md` and the agent instructions. Recipe payloads and their manifests remain unchanged; the chosen demo still restores frozen bytes in the background.
 
-After a fresh installation test, write a distributable result under `verification/` in the adjacent `HANDOFF-distribution` folder. Bind it to the runtime archive SHA-256. Record the actual operating system, architecture, tools, checks, and limits. Keep private test-machine paths, device addresses, tokens, and raw personal configuration out of that report. Update only the qualification fields supported by those checks. Recompute the distribution manifest for this intentionally added evidence, verify it again, then collect it into a new handoff output. Preserve the previous candidate and historical reports. An offline MCP doctor does not establish live host conversation, device connectivity, or camera operation.
+After a fresh installation test, write a distributable result under `verification/` in the adjacent `HANDOFF-distribution` folder. Bind it to the runtime archive SHA-256. Record the actual operating system, architecture, tools, checks, and limits. Keep private test-machine paths, tokens, and raw personal configuration out of that report. Update only the qualification fields supported by those checks. Recompute the distribution manifest for this intentionally added evidence, verify it again, then collect it into a new handoff output. Preserve the previous candidate and historical reports. An offline MCP doctor does not establish live host conversation, a reachable ThorVision Desktop, or camera operation.
 
 `--runtime-kit` selects a prebuilt deploy-kit instead of running the builder. Use it only when its source and asset identities match the selected checkout. This option is also useful for isolated exporter tests.
 
@@ -43,7 +43,7 @@ Resolve actual checkouts rather than copying paths from another workstation. The
    npm run pack:standalone -- --skill-dir "ABSOLUTE_PATH_TO_THORVISION_FRAMELAB_SKILL"
    ```
 
-4. Inspect the generated `release-artifacts/deploy-kit-*` manifest and archive. The builder includes compiled MCP modules, WebUI, SDK reference, CLI, authoring skills, and the production lock.
+4. Inspect the generated `release-artifacts/deploy-kit-*` manifest and archive. The builder includes compiled MCP modules, SDK reference, CLI, authoring skills, and the production lock. It contains no web panel: the FrameLab panel is in ThorVision Desktop.
 5. Assemble the remaining distribution layers deliberately. The generic builder does not itself create the complete root installer or portable npm cache.
 6. Use the maintained installer adapters and the selected reference distribution's verified dependency cache.
 7. Export only locked dependency tarballs and the minimal verified registry metadata needed by offline npm. Do not copy a personal npm cache or install-time login data. If the lock changes, regenerate and verify the cache for that lock.
@@ -54,19 +54,19 @@ The developer exporter assembles these layers using the selected reference kit. 
 
 ## Changes to the camera-device server
 
-Keep PC export and camera-device deployment separate. The PC kit contains the MCP and local HTTP server. A modified device backend or callback runtime needs its own source revision, build artifact, deployment process, and compatibility check.
+Keep PC export and camera-device deployment separate. The PC kit contains the MCP server, which reaches the device only through ThorVision Desktop. A modified device backend or callback runtime needs its own source revision, build artifact, deployment process, and compatibility check.
 
-Before sharing a release with such changes, document the required endpoint, SDK and protocol identities, new capabilities, minimum compatible device revision, migration behavior, and preview expectations. Ship a reviewed compatibility note with the developer release evidence. When no device release or check exists, record that gap. Do not distribute a private device address, SSH credential, active callback state, or prepared environment as an installation prerequisite.
+Before sharing a release with such changes, document the required endpoint, SDK and protocol identities, new capabilities, minimum compatible device revision, migration behavior, and preview expectations. Ship a reviewed compatibility note with the developer release evidence. When no device release or check exists, record that gap. Do not distribute a device address, SSH credential, active callback state, or prepared environment as an installation prerequisite.
 
 ## Qualify a Mac installation
 
 Use an actual Mac, separately for Apple silicon and Intel when both are claimed. Record `sw_vers`, `uname -m`, Node's platform and architecture, npm, and the selected host version. A translated x64 process on Apple silicon does not qualify a native arm64 installation.
 
-Use a fresh test home, runtime prefix, and workspace through the installer's existing flags. Run local installation without `--check-device` first. Check offline dependency installation, repeat installation, receipts, MCP handshake, SDK access, and WebUI assets. Check the chosen host's normal workspace trust and actual tool discovery separately.
+Use a fresh test home, runtime prefix, and workspace through the installer's existing flags. Run local installation without `--check-desktop` first. Check offline dependency installation, repeat installation, receipts, MCP handshake, and SDK access. Check the chosen host's normal workspace trust and actual tool discovery separately.
 
-With a current user-provided device URL, run the read-only device check. Open the panel and observe advancing preview frames when preview verification is in scope. Installation does not prepare or activate an analysis.
+Start ThorVision Desktop, connect the device there, and run the installer or `check-install.mjs` with `--check-desktop`. Observe advancing preview frames in ThorVision Desktop when preview verification is in scope. Installation does not prepare or activate an analysis.
 
-For Claude Code, verify that its MCP connection starts and the portable skill opens the browser workspace. Complete provider login through Claude Code.
+For Claude Code, verify that its MCP connection starts and the portable skill brings the FrameLab panel forward in ThorVision Desktop. Complete provider login through Claude Code.
 
 ## Reference-package observation
 

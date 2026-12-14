@@ -16,7 +16,6 @@ from collect_setup import (demo_user_files, digest, inspect_distribution, load_f
                            safe_name, verify_hashes, write_handoff)
 
 
-PROMPT_BINDING = 'plugins/thorvision-framelab/hooks/prompt-binding.js'
 INSTALLER_ADAPTERS = ('install-framelab.mjs', 'verify-bundle.mjs', 'check-install.mjs',
                       'standalone-scope.mjs', 'legacy-skills.mjs', 'codex/codex-config.mjs',
                       'platform/windows/Enable-DeviceNtp.ps1')
@@ -58,9 +57,7 @@ const root=process.argv[1], hash=b=>crypto.createHash('sha256').update(b).digest
 function files(root,prefix=''){return fs.readdirSync(path.join(root,prefix),{withFileTypes:true}).sort((a,b)=>a.name.localeCompare(b.name,'en')).flatMap(e=>{
  if(['node_modules','__pycache__','.git'].includes(e.name)||/\.(?:pyc|map)$/.test(e.name))return [];
  const n=prefix?prefix+'/'+e.name:e.name;if(e.isSymbolicLink())throw Error('Source link '+n);return e.isDirectory()?files(root,n):[n];});}
-const entries=[...files(path.join(root,'src')).filter(p=>!p.startsWith('protocol/')&&!p.startsWith('test/')).map(p=>'src/'+p),...files(path.join(root,'control-ui')).map(p=>'control-ui/'+p),...files(path.join(root,'deployment')).filter(p=>!p.startsWith('test/')).map(p=>'deployment/'+p)];
-const promptBinding='plugins/thorvision-framelab/hooks/prompt-binding.js';
-if(fs.existsSync(path.join(root,promptBinding)))entries.unshift(promptBinding);
+const entries=[...files(path.join(root,'src')).filter(p=>!p.startsWith('protocol/')&&!p.startsWith('test/')).map(p=>'src/'+p),...files(path.join(root,'deployment')).filter(p=>!p.startsWith('test/')).map(p=>'deployment/'+p)];
 const value=Object.fromEntries(entries.map(p=>[p,hash(fs.readFileSync(path.join(root,p)))]));
 console.log(hash(JSON.stringify(value,null,2)+'\n'));
 '''
@@ -125,15 +122,13 @@ def verify_cache(files, old_members, new_members):
 
 def snapshot(bridge, skill):
     files = {}
-    for directory in ['src', 'control-ui', 'sdk-snapshot', 'deployment']:
+    for directory in ['src', 'sdk-snapshot', 'deployment']:
         for name, data in tree(bridge / directory).items():
             if directory == 'src' and name.startswith('protocol/'):
                 continue
             files['sources/agent-bridge/' + directory + '/' + name] = data
     for name in ['package.json', 'package-lock.json', 'tsconfig.json']:
         files['sources/agent-bridge/' + name] = (bridge / name).read_bytes()
-    if (bridge / PROMPT_BINDING).is_file():
-        files['sources/agent-bridge/' + PROMPT_BINDING] = (bridge / PROMPT_BINDING).read_bytes()
     files['sources/LICENSE'] = (bridge.parent / 'LICENSE').read_bytes()
     for name in ['thorvision-framelab', 'thorvision-analytics']:
         root = skill if name == 'thorvision-framelab' else skill.parent / name
@@ -196,9 +191,6 @@ def build_setup(bridge, skill, base, output, runtime_kit=None, node='node', make
         record = json.loads((bridge / 'release-artifacts/release-manifest.json').read_text(encoding='utf-8'))
         runtime_kit = bridge / 'release-artifacts' / ('deploy-kit-' + record['release']['version'] + '-' + record['sha256'][:12])
     kit, release, members = read_runtime(Path(runtime_kit))
-    binding = current_sources.get('sources/agent-bridge/' + PROMPT_BINDING)
-    if binding is not None and members.get('package/' + PROMPT_BINDING) != binding:
-        raise ValueError('Runtime prompt binding differs from current source')
     if demo_dir:
         for name, data in tree(Path(demo_dir)).items():
             if members.get('package/demos/' + name) != data:
@@ -217,9 +209,6 @@ def build_setup(bridge, skill, base, output, runtime_kit=None, node='node', make
     for name, data in current_sources.items():
         if name.startswith('skills/') and members.get('package/' + name) != data:
             raise ValueError('Runtime authoring skill differs from current source: ' + name)
-    for name, data in tree(bridge / 'control-ui').items():
-        if members.get('package/control-ui/' + name) != data:
-            raise ValueError('Runtime WebUI differs from current source: ' + name)
     for name, data in tree(bridge / 'sdk-snapshot').items():
         if members.get('package/sdk-snapshot/' + name) != data:
             raise ValueError('Runtime SDK snapshot differs from current source: ' + name)
@@ -264,7 +253,7 @@ def build_setup(bridge, skill, base, output, runtime_kit=None, node='node', make
     public_guides = Path(__file__).resolve().parent.parent / 'assets/distribution'
     for name in ('AI-INSTALL.md', 'START-HERE.md', 'USE-FRAMELAB.md', 'TIME-SYNC.md'):
         files[name] = (public_guides / name).read_bytes()
-    files['PUBLISHER-NOTES.md'] = b'# Developer-built candidate\n\nThis distribution was rebuilt from the recorded current PC WebUI/MCP/control-server sources. It does not install camera-device services. Retain checksums and source provenance; qualify the exact new archive before claiming an installation/platform passed. Older reports under verification/historical are historical only. Provider credentials and personal settings are excluded.\n'
+    files['PUBLISHER-NOTES.md'] = b'# Developer-built candidate\n\nThis distribution was rebuilt from the recorded current PC MCP sources. It contains no web panel: the FrameLab panel is in ThorVision Desktop, which also connects to the device. It does not install ThorVision Desktop or camera-device services. Retain checksums and source provenance; qualify the exact new archive before claiming an installation/platform passed. Older reports under verification/historical are historical only. Provider credentials and personal settings are excluded.\n'
     manifest.pop('claudeModVersion', None)
     manifest.update(version=json.loads(members['package/package.json'])['version'], claudeIntegration='standalone',
                     runtimeArchiveSha256=release['sha256'], date=now[:10], releaseStatus='developer-built-candidate', developerBuild=provenance,

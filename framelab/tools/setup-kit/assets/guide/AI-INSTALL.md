@@ -8,7 +8,7 @@ For the setup window, open **FrameLab Setup.cmd** on Windows or **FrameLab Setup
 - **Scope** — **This project** (default) or **My user account**.
 - **Experiment folder** — For **This project**, confirm the absolute path to the writable experiment folder. For **My user account**, the user opens or chooses the experiment project when starting FrameLab.
 
-Check that Node.js 22 or newer and npm are available. Compare the ZIP with the separately supplied checksum. The package contains the locked runtime dependencies and device connection.
+Check that Node.js 22 or newer and npm are available. Compare the ZIP with the separately supplied checksum. The package contains the locked runtime dependencies. No device address is needed: ThorVision Desktop connects to the device.
 
 ## Install
 
@@ -30,8 +30,8 @@ For an upgrade, use the existing agent and scope. If the older setup installed C
 
 ## Open FrameLab
 
-After local setup succeeds, open a fresh agent session in the experiment project and ask, “Use FrameLab to open the camera workspace.” Complete any normal tool approval in the host. Follow the link and keep the chat open while using the workspace. To check the optional device connection, connect the device and ask the agent to check it. Confirm advancing video separately if a preview test is needed.
+After local setup succeeds, start ThorVision Desktop and connect the device there. Then open a fresh agent session in the experiment project and ask, “Open FrameLab.” Complete any normal tool approval in the host. The FrameLab panel opens in ThorVision Desktop, beside the camera settings. To check that ThorVision Desktop is reachable, add `--check-desktop` to the install command, or run `payload/FrameLab/check-install.mjs` with the same scope options and `--check-desktop`.
 
-If setup fails, report the failing step and its error. [Installation checks by platform](PLATFORMS.md) · [Camera workspace guide](payload/FrameLab/USE-FRAMELAB.md)
+If setup fails, report the failing step and its error. [Installation checks by platform](PLATFORMS.md) · [Using FrameLab](payload/FrameLab/USE-FRAMELAB.md)
 
 @SOURCE_NOTICE@

@@ -4,7 +4,7 @@ Complete the requested local PC installation using this package's root installer
 
 ## Collect the inputs
 
-Identify the current host as `codex`, `claude`, `opencode`, or `gemini` and use an absolute, writable project folder. For a new workspace, use the bundled connection by omitting `--device-url`. Use that flag if the user supplies a different device. For an existing workspace with a custom connection, preserve the device URL recorded in `.thorvision/framelab-distribution.json`.
+Identify the current host as `codex`, `claude`, `opencode`, or `gemini` and use an absolute, writable project folder. Use the package's bundled device connection; do not ask the user for a device address. For an existing workspace, keep the connection its installation already records.
 
 Check `node --version`, `npm --version`, and the selected agent's version. The packaged installer requires Node.js 22 or newer. Its Claude mod requires Claude Code 2.1.312 or newer. Check `PLATFORMS.md` before claiming support for the current operating system and architecture. If prerequisites are missing, install them through their official supported method within the user's authorization, or name the remaining user action. Provider credentials stay in the native agent's login flow.
 
@@ -30,7 +30,7 @@ If a setting or skill conflicts, preserve it and inspect the installer's specifi
 
 ## Verify discovery and hand back control
 
-Require a successful installer result. Record operating system, process architecture, Node version, selected host, runtime archive hash, and workspace in a local installation result. Keep private addresses and machine paths out of a distributable publisher bundle.
+Require a successful installer result. Record operating system, process architecture, Node version, selected host, runtime archive hash, and workspace in a local installation result. Keep machine paths out of a distributable publisher bundle.
 
 Restart the selected agent in the configured workspace if needed, then complete its normal trust or tool approval steps. Confirm the host actually exposes FrameLab tools. Distinguish local installation, host discovery, and device compatibility results. Neither a configuration file nor a device compatibility response proves advancing camera video.
 

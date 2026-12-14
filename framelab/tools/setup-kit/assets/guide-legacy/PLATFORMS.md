@@ -26,4 +26,4 @@ Use native arm64 Node for an Apple silicon qualification. Record translated x64 
 
 For a first native qualification, use a fresh test home, prefix, and workspace through the existing `--home` and `--prefix` flags. Omit `--check-device` for the isolated local check. For the Claude mod, isolate its configuration through the installer's `--claude-config-dir` flag. Check repeated installation, MCP handshake, SDK access, WebUI assets, and configuration preservation. Verify real host tool discovery separately.
 
-With the user's current device URL, run the read-only device check. Open the panel to verify advancing video when requested. Record camera preview and callback activation separately from setup. Never mark macOS verified solely because Windows checks pass.
+Run the read-only device check with `--check-device` when a device is connected. Open the panel to verify advancing video when requested. Record camera preview and callback activation separately from setup. Never mark macOS verified solely because Windows checks pass.

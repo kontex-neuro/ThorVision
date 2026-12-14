@@ -21,6 +21,7 @@ async function setup(t, { pluginEnabled = true, alias = false, chooseFolder } = 
   const project = join(root, 'project');
   mkdirSync(project, { recursive: true });
   const bundle = rootBundle(join(root, 'package'), 'launcher').root;
+  // The retired plugin saved an address among its options; setup reads past it and never shows or uses it.
   write(home, { '.claude/settings.json': pretty({ theme: 'dark', enabledPlugins: { [id]: pluginEnabled },
     pluginConfigs: { [id]: { options: { device_url: 'http://10.9.8.7:8000/framelab' } } } }) });
   // The old mod's user-scope /framelab alias with its ownership sidecar.

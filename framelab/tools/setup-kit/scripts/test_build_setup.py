@@ -48,7 +48,7 @@ def write(root, files):
 
 def fixture(root, new_dependency_version='1.0.0', demo=False):
     bridge, skill = root / 'current bridge', root / 'skills/thorvision-framelab'
-    source = {'src/control.ts': b'current source', 'control-ui/app.js': b'new WebUI', 'control-ui/index.html': b'new HTML',
+    source = {'src/gateway.ts': b'current source',
               'deployment/build.mjs': b'current builder', 'sdk-snapshot/README.md': b'SDK',
               'package.json': b'{"private":true}', 'package-lock.json': b'{"lockfileVersion":3}', 'tsconfig.json': b'{}',
               'plugins/thorvision-framelab/hooks/register.js': b'new native hook',
@@ -61,8 +61,7 @@ def fixture(root, new_dependency_version='1.0.0', demo=False):
     (bridge.parent / 'LICENSE').write_bytes(b'license')
     write(skill, {'SKILL.md': b'new authoring skill'})
     write(skill.parent / 'thorvision-analytics', {'SKILL.md': b'compatibility'})
-    current = {'control-ui/app.js': b'new WebUI', 'control-ui/index.html': b'new HTML',
-               'sdk-snapshot/README.md': b'SDK',
+    current = {'sdk-snapshot/README.md': b'SDK',
                'skills/thorvision-framelab/SKILL.md': b'new authoring skill',
                'skills/thorvision-analytics/SKILL.md': b'compatibility'}
     if demo:
@@ -78,7 +77,7 @@ def fixture(root, new_dependency_version='1.0.0', demo=False):
     fresh, integrity, cached = runtime(current, source_fingerprint(bridge, NODE), new_dependency_version,
                                      edition='demo' if demo else None)
     write(root / 'fresh kit', fresh)
-    old, _, _ = runtime({'control-ui/app.js': b'old WebUI'}, 'old source')
+    old, _, _ = runtime({'sdk-snapshot/README.md': b'old SDK'}, 'old source')
     base = {n: b'reference' for n in REQUIRED if n != 'distribution-manifest.json'}
     base['USE-FRAMELAB.md'] = b'Open /thorvision-framelab:framelab-start and close with /framelab-off.'
     base.update({'runtime-kit/' + n: b for n, b in old.items()})
@@ -180,10 +179,13 @@ class BuildTests(unittest.TestCase):
             if adapter_root.is_dir():
                 helper = Path('platform/windows/Enable-DeviceNtp.ps1')
                 self.assertEqual((payload / helper).read_bytes(), (adapter_root / helper).read_bytes())
-            self.assertIn('camera workspace', guide.lower())
+            self.assertIn('ThorVision Desktop', guide)
+            self.assertIn('FrameLab tools', guide)
+            self.assertNotIn('browser', guide.lower())
             self.assertIn('Claude Code', guide)
             self.assertIn('$thorvision-framelab', guide)
-            self.assertEqual((payload / 'sources/agent-bridge/control-ui/app.js').read_bytes(), b'new WebUI')
+            self.assertEqual((payload / 'sources/agent-bridge/src/gateway.ts').read_bytes(), b'current source')
+            self.assertFalse((payload / 'sources/agent-bridge/control-ui').exists(), 'no web panel source is exported')
             self.assertEqual((payload / 'sources/agent-bridge/package-lock.json').read_bytes(), b'{"lockfileVersion":3}')
             self.assertEqual((payload / 'skills/thorvision-framelab/SKILL.md').read_bytes(), b'new authoring skill')
             manifest = json.loads((payload / 'distribution-manifest.json').read_bytes())
@@ -252,7 +254,7 @@ class BuildTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             bridge, skill, base, kit = fixture(root)
-            (bridge / 'src/control.ts').write_bytes(b'changed after build')
+            (bridge / 'src/gateway.ts').write_bytes(b'changed after build')
             with self.assertRaisesRegex(ValueError, 'not built from the current source'):
                 build_setup(bridge, skill, base, root / 'output', kit, NODE)
 

@@ -74,7 +74,7 @@ If the source becomes unavailable, the native service keeps retrying.
 Use restore to restore the recorded settings.
 
 Administrator provisioning uses the site's device-maintenance access.
-The normal FrameLab workflow connects through the configured device API.
+The normal FrameLab workflow reaches the device only through ThorVision Desktop.
 
 ## Verify the package workflow
 
@@ -85,12 +85,13 @@ without Windows Internet Connection Sharing. TLS remains between the device
 and the repository, so the device still needs the correct clock to validate
 certificates. The download relay does not carry NTP traffic.
 
-Run check-install.mjs --workspace ABSOLUTE_WORKSPACE --check-device.
+Run check-install.mjs --workspace ABSOLUTE_WORKSPACE --check-desktop.
 New device packages advertise their analysis capacity and read-only time state.
 Older firmware reports time status as unavailable.
-The browser camera workspace shows these diagnostics beside the camera controls.
+The agent's status check (`get_control_status`) reports these diagnostics.
 
 After synchronization succeeds, retry preparation for the exact analysis
-package. Verify the passing report before selecting Run on camera.
+package. Verify the passing report before running it from the FrameLab panel
+in ThorVision Desktop.
 Repeat time checks after a PC restart, device restart and network reconnection
 before qualifying a laboratory deployment.

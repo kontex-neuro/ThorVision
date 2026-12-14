@@ -9,7 +9,7 @@ Copy this prompt into your agent.
 ```text
 Read README.md and AI-INSTALL.md in this extracted package and install the included FrameLab package for my current user in the agent I am using.
 
-Use the connection bundled with the installer for a new workspace unless I supplied a different device. If I already have a FrameLab workspace, use it and preserve its current device connection. Otherwise, choose an experiment workspace under my home Documents/FrameLab folder.
+Use the connection bundled with the installer; do not ask me for a device address. If I already have a FrameLab workspace, use it and keep its current connection. Otherwise, choose an experiment workspace under my home Documents/FrameLab folder.
 
 Use the packaged root installer and verify the manifests and locked dependencies. For Claude Code, use the native mod with --claude-scope user. For Codex, use --codex-scope both. Preserve unrelated settings, provider login and existing experiments; use the managed upgrade and backup behavior for an existing FrameLab installation. Ask only for missing information.
 

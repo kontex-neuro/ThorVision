@@ -1,13 +1,13 @@
 ---
 name: thorvision-framelab-setup-kit
-description: Developer workflow to build and export modified FrameLab MCP, WebUI, local server, and skills as an installable PC setup ZIP with agent guides and verification evidence. Use after FrameLab code changes or when preparing a Windows and macOS distribution for other users.
+description: Developer workflow to build and export modified FrameLab MCP and skills as an installable PC setup ZIP with agent guides and verification evidence. Use after FrameLab code changes or when preparing a Windows and macOS distribution for other users.
 ---
 
 # ThorVision FrameLab setup kits
 
-Use this skill as a developer after changing FrameLab. Build the selected source revision and export a self-contained installation handoff for other users. Include the MCP implementation, local control server, WebUI, matching authoring skills, and setup launchers. The recipient opens FrameLab Setup for their platform; recipients do not need this developer skill.
+Use this skill as a developer after changing FrameLab. Build the selected source revision and export a self-contained installation handoff for other users. Include the MCP implementation, matching authoring skills, and setup launchers. The FrameLab panel and every human control are in ThorVision Desktop, which also connects to the device; the kit contains no web panel and asks for no device address. The recipient opens FrameLab Setup for their platform; recipients do not need this developer skill.
 
-This scope excludes building the Qt desktop application and provisioning the camera device. PC setup connects to an administrator-provisioned FrameLab API. It does not need device SSH access or PC Python. The collection script uses Python 3.9 or newer on the publisher's machine only.
+This scope excludes building the Qt desktop application (ThorVision Desktop) and provisioning the camera device. The FrameLab tools reach the device only through ThorVision Desktop. It does not need device SSH access or PC Python. The collection script uses Python 3.9 or newer on the publisher's machine only.
 
 ## Names and version identity
 
@@ -25,15 +25,15 @@ python scripts/build_setup.py --bridge "ABSOLUTE_AGENT_BRIDGE" --skill-dir "ABSO
 
 In the standalone FrameLab workspace, `python build-package.py` at the repository root performs this step with no required arguments: it verifies the reference ZIP recorded in `release-plan.json` (`currentPcDevelopmentBuild`), selects its `payload/FrameLab`, calls `build_setup.build_setup` with the workspace's `agent-bridge` and `skills/thorvision-framelab`, and writes a new ZIP under `dist/`. Its implementation is `scripts/build_package.py`; it adds no installer logic.
 
-The exporter builds the MCP, local server, and WebUI through the maintained standalone builder. It includes the current installer adapters and portable skills and records source hashes and dirty state. The reference kit supplies the offline dependency cache. It does not supply the new runtime. Reuse that cache only when all dependency inputs match the new runtime lock and every cached tarball passes SRI. An application-only root version change is allowed; for a changed dependency graph, supply the refreshed portable cache with `--offline-cache packaging/offline-dependencies`. The exporter verifies every locked package and tarball before assembly.
+The exporter builds the MCP through the maintained standalone builder. It includes the current installer adapters and portable skills and records source hashes and dirty state. The reference kit supplies the offline dependency cache. It does not supply the new runtime. Reuse that cache only when all dependency inputs match the new runtime lock and every cached tarball passes SRI. An application-only root version change is allowed; for a changed dependency graph, supply the refreshed portable cache with `--offline-cache packaging/offline-dependencies`. The exporter verifies every locked package and tarball before assembly.
 
 Use the extracted distribution root containing `install-framelab.mjs`, for example `payload/FrameLab` inside a previous handoff. A ZIP whose members all share that distribution root also works. An outer handoff ZIP with additional guides outside the payload is not a distribution input; extract it and select its payload folder.
 
 Require the checkout's locked build dependencies. If they are missing, install them using its lockfile before the build. Do not replace unrelated source work or a developer's active environment just to collect files. The standard generated build directories belong to the maintained builder.
 
-Use `--runtime-kit "FRESH_DEPLOY_KIT_FOLDER"` only to export an already built candidate. The exporter must verify it against the selected source, WebUI, and skills. An old runtime archive with a new label is not an updated release.
+Use `--runtime-kit "FRESH_DEPLOY_KIT_FOLDER"` only to export an already built candidate. The exporter must verify it against the selected source and skills. An old runtime archive with a new label is not an updated release.
 
-For a demo edition, add `--demo-dir "VERIFIED_DEMO_ASSETS_FOLDER"`. It must contain `catalog.json` with exactly `person-detector` and `three-zone-entries`, their frozen `thorvision.lab-recipe/1` directories, prompts, and checksum manifests. The demo build includes those assets in the runtime and displays both choices in the web camera workspace. Agents restore exact recipe bytes with `restore_demo_recipe`, then prepare and test. Camera activation remains human-reviewed. Retain exact model/calibration/configuration/dependency identities and distinguish deterministic counting on identical inputs from live-camera accuracy.
+For a demo edition, add `--demo-dir "VERIFIED_DEMO_ASSETS_FOLDER"`. It must contain `catalog.json` with exactly `person-detector` and `three-zone-entries`, their frozen `thorvision.lab-recipe/1` directories, prompts, and checksum manifests. The demo build includes those assets in the runtime. Agents restore exact recipe bytes with `restore_demo_recipe`, then prepare and test. Running, stopping and switching an analysis are confirmed by the user in ThorVision Desktop. Retain exact model/calibration/configuration/dependency identities and distinguish deterministic counting on identical inputs from live-camera accuracy.
 
 Keep demo requests in ordinary user language: desired detection, overlays, zones and counts. Catalog prompts and `prompts/*.md` must not ask the user to name tools, recipe IDs or digests. The agent guides and native integration own exact frozen-recipe restoration and validation; technical identities stay in manifests. Keep `START-HERE.md` focused on choosing a demo and reviewing its result.
 
@@ -41,7 +41,7 @@ Treat a successful source build, a fresh installation test, actual host discover
 
 ## Record server compatibility
 
-PC MCP and local control-server changes are included in the runtime build. Camera-device backend, callback-runtime, or API-design changes have another deployment owner. Inspect the changed contracts and include their required device version, SDK or protocol, capabilities, and migration notes in the release evidence and recipient guide. For example, automatic preview requires a device runtime that supplies raw preview; a PC-only update cannot add that device capability.
+PC MCP changes are included in the runtime build. ThorVision Desktop, including its FrameLab panel and gateway, is released separately. Camera-device backend, callback-runtime, or API-design changes have another deployment owner. Inspect the changed contracts and include their required device version, SDK or protocol, capabilities, and migration notes in the release evidence and recipient guide. For example, automatic preview requires a device runtime that supplies raw preview; a PC-only update cannot add that device capability.
 
 Identify the corresponding device source revision or exact patch and the separate deployment artifact when available. State a missing device compatibility review explicitly. Do not bundle a live device environment or deploy it through PC setup. Device deployment is a separate developer operation when requested.
 
@@ -51,7 +51,7 @@ Inspect the supplied ZIP or extracted kit before running its code. Identify its 
 
 Version strings alone do not identify a build. Never repair a failed integrity check by changing expected hashes. Record a new manifest only for an intentionally assembled new release, with new verification results.
 
-Collect a complete distribution, not a developer's home folder. Exclude provider credentials, personal host settings, local control-panel URLs and tokens, recordings, model training data, and prepared device environments. Retain package licenses and exact locked dependencies. Runtime installation and source rebuilding are different workflows.
+Collect a complete distribution, not a developer's home folder. Exclude provider credentials, personal host settings, device addresses, tokens, recordings, model training data, and prepared device environments. Retain package licenses and exact locked dependencies. Runtime installation and source rebuilding are different workflows.
 
 ## Repackage an existing distribution
 
@@ -71,15 +71,15 @@ Inspect `ASSESSMENT.md` and the generated guides. For a different installer sche
 
 ## Make the recipient workflow concrete
 
-The setup launcher verifies prerequisites, then asks the user to confirm their coding agent and scope. The default project scope requires a writable experiment folder. User scope makes the integration available across the user's projects. The default connection is bundled, and device checks are optional. The recipient signs in through their coding agent.
+The setup launcher verifies prerequisites, then asks the user to confirm their coding agent and scope. The default project scope requires a writable experiment folder. User scope makes the integration available across the user's projects. No device address is asked for: ThorVision Desktop connects to the device. A check that ThorVision Desktop is reachable (`--check-desktop`) is optional. The recipient signs in through their coding agent.
 
-Preserve unrelated host settings and existing work. Use the installer's conflict handling, versioned prefix, receipts, and backup behavior. Keep the owning agent session open while its FrameLab panel is in use. Callback preparation and human-reviewed Run, Stop, Restore, and cleanup remain separate from PC installation.
+Preserve unrelated host settings and existing work. Use the installer's conflict handling, versioned prefix, receipts, and backup behavior. Callback preparation, and run, stop, switch and delete confirmed by the user in ThorVision Desktop, remain separate from PC installation.
 
 ## Verify and deliver
 
 Verify the generated files with `python scripts/collect_setup.py --verify "HANDOFF_FOLDER"`. Exercise new collector logic with `python -m unittest discover -s scripts -p "test_*.py"`.
 
-For a developer export intended for others, test an isolated local installation of the exact candidate using a fresh runtime prefix, test home, and workspace. Record the actual operating system, architecture, Node version, selected host, archive hash, and command result. Test repeat installation, configuration preservation, MCP handshake, SDK access, and WebUI assets. A generated config does not establish that the host discovered the tools. Device connectivity, camera preview, callback preparation, and activation need their own evidence.
+For a developer export intended for others, test an isolated local installation of the exact candidate using a fresh runtime prefix, test home, and workspace. Record the actual operating system, architecture, Node version, selected host, archive hash, and command result. Test repeat installation, configuration preservation, MCP handshake, and SDK access. A generated config does not establish that the host discovered the tools. Reaching ThorVision Desktop, camera preview, callback preparation, and activation need their own evidence.
 
 Keep Windows x64, macOS arm64, and macOS x64 results separate. Portable Node code and Windows tests do not qualify macOS. Historical reports remain attached to their original package. If no native Mac result exists, state that Mac installation is intended but unverified and include a Mac qualification procedure.
 

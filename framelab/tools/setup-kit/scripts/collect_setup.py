@@ -198,11 +198,9 @@ def inspect_distribution(files):
 def compare_bridge(bridge, files, members):
     if bridge is None:
         return {'status': 'not-compared', 'files': []}
+    # The bridge's MCP server and its only network module, the ThorVision Desktop gateway client.
     pairs = {
-        'control-ui/app.js': 'package/control-ui/app.js',
-        'control-ui/index.html': 'package/control-ui/index.html',
-        'src/control.ts': 'sources/agent-bridge/src/control.ts',
-        'src/control-server.ts': 'sources/agent-bridge/src/control-server.ts',
+        'src/gateway.ts': 'sources/agent-bridge/src/gateway.ts',
         'src/tools/server.ts': 'sources/agent-bridge/src/tools/server.ts',
     }
     legacy_hook = 'claude/marketplace/thorvision-framelab/hooks/register.js'
@@ -268,7 +266,7 @@ def write_handoff(source, output, expected_sha=None, bridge=None, make_zip=False
         rendered.update({name: (assets / 'launcher' / name).read_bytes() for name in LAUNCHERS})
     if release.get('release', {}).get('edition') == 'demo':
         catalog = json.loads(members['package/demos/catalog.json'])
-        user_note = '\n## Two demos\n\nChoose Person detector or Three-zone entries in FrameLab, or copy the corresponding request from DEMO-PROMPTS.md or prompts/. FrameLab restores the matching frozen setup, checks the device requirements, and prepares and tests it in the background. Review the result and confirm Run on camera when it is ready. Technical identities and checksums remain in the package manifests.\n'
+        user_note = '\n## Two demos\n\nChoose Person detector or Three-zone entries in FrameLab, or copy the corresponding request from DEMO-PROMPTS.md or prompts/. FrameLab restores the matching frozen setup, checks the device requirements, and prepares and tests it in the background. Review the result and run it from the FrameLab panel in ThorVision Desktop when it is ready. Technical identities and checksums remain in the package manifests.\n'
         agent_note = '\n## Two-demo agent workflow\n\nThe visible requests describe the desired camera behavior only. Confirm get_demo_recipes and restore_demo_recipe are available after host restart. Map each selected demo to its catalog ID, restore its exact frozen recipe through MCP, and compare its package/model/configuration/dependency identities with the manifest. Do not regenerate callbacks from the visible request. Prepare and test the restored candidate, preserve existing work, and leave camera activation to human-reviewed Run.\n'
         rendered['START-HERE.md'] += user_note.encode('utf-8')
         rendered['AI-INSTALL.md'] += agent_note.encode('utf-8')
@@ -294,7 +292,7 @@ def write_handoff(source, output, expected_sha=None, bridge=None, make_zip=False
     if manifest.get('developerBuild'):
         assessment += ['## Developer build and device compatibility', '',
                        'Read `payload/FrameLab/verification/developer-build.json` for this candidate\'s recorded source build.',
-                       'PC MCP, WebUI, and local-server code are included in the runtime. Camera-device server deployment is separate.',
+                       'PC MCP code is included in the runtime. ThorVision Desktop and camera-device server deployment are separate.',
                        'Review required device revisions, SDK or protocol, and capabilities before distributing an API-changing release.',
                        json.dumps(manifest['developerBuild'].get('deviceCompatibility', {'status': 'developer-review-required'})), '']
     rendered['ASSESSMENT.md'] = '\n'.join(assessment).encode('utf-8')
