@@ -73,8 +73,13 @@ Dialog {
                             color: Colour.text
                             font: AppFont.popup_text
 
+                            // Without an icon the image has no height, so the title is
+                            // centred in the header and lined up with the content.
+                            readonly property bool no_icon: icon.source.toString() === ""
+
                             anchors.left: parent.left
-                            anchors.leftMargin: 32
+                            anchors.leftMargin: no_icon ? 5 : 32
+                            anchors.verticalCenter: no_icon ? parent.verticalCenter : undefined
                         }
                     }
                 }
