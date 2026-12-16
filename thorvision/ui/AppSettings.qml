@@ -3,7 +3,7 @@ pragma Singleton
 import QtQuick
 
 QtObject {
-    readonly property string app_name: qsTr("ThorVision 1.4.1")
+    readonly property string app_name: qsTr("ThorVision 1.4.2")
 
     readonly property bool xdaq_connected: Server.xdaq_connected
     readonly property int camera_count: CameraModel.rowCount
